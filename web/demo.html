@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krikbuzz Live</title>
+<style>
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef5ff;background:#071321;color-scheme:dark;--line:#263e5c;--muted:#b2c5df;--blue:#39aaff}
+*{box-sizing:border-box}body{margin:0}main{max-width:1536px;margin:auto;padding:22px 26px;display:grid;grid-template-columns:minmax(0,1.52fr) minmax(300px,1fr);gap:18px;align-items:start}
+header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line)}
+h1{font-size:clamp(1.3rem,2.5vw,2rem);margin:0;font-style:italic;letter-spacing:-.05em}h2{font-size:1.3rem;margin:0 0 14px}a{color:var(--blue)}a:focus-visible,button:focus-visible{outline:3px solid #65c2ff;outline-offset:3px}
+section{background:linear-gradient(135deg,#12223a,#0e1c30);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}
+.demo-score{grid-column:1/-1;text-align:center;background:radial-gradient(ellipse at 15% 0%,#195da4,transparent 48%),linear-gradient(180deg,#0c315c 0%,#102c49 75%,#254c37 75%);border-color:#285589;padding:28px}
+.demo-feed{grid-column:1;grid-row:3 / span 2}.demo-predictions{grid-column:2;grid-row:3;background:linear-gradient(130deg,#291775,#171a43);border-color:#5745aa}.demo-chat{grid-column:2;grid-row:4}
+.label{color:var(--muted);font-size:.9rem}.score{font-size:clamp(3rem,7vw,5rem);font-weight:800;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.live{color:#fff;background:#df293c;border-radius:99px;padding:5px 12px;font-weight:700}
+li{padding:12px 0;border-bottom:1px solid var(--line);list-style:none}ul{padding:0;margin:0}.demo-feed ul,.demo-chat ul{border-left:2px solid #279fff;padding-left:16px}
+button{background:#187bc5;color:#fff;border:1px solid #438fce;border-radius:8px;padding:10px 16px;font:inherit}.demo-footer{grid-column:1/-1}
+button,.demo-footer a{min-height:44px}.demo-footer a{display:inline-flex;align-items:center;padding:0 4px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip{position:absolute;top:-100px;left:10px;background:#65bfff;color:#071321;padding:10px;z-index:2}.skip:focus{top:8px}
+li,p{overflow-wrap:anywhere}
+@media(max-width:380px){main{padding:10px;gap:10px}section,.demo-score{padding:12px}.score{font-size:2.8rem}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:14px;gap:12px}header,.demo-score,.demo-feed,.demo-predictions,.demo-chat,.demo-footer{grid-column:1;grid-row:auto}section{padding:14px}}
+</style>
+</head>
+<body><a class="skip" href="#demo-main">Skip to content</a><main id="demo-main" tabindex="-1">
+<header><h1>Krikbuzz Live · Simulated demo</h1><span id="status" class="label" role="status">Connecting</span></header>
+<section class="demo-score" aria-label="Live scoreboard"><div class="label">Simulated T20 · Innings <span id="innings">—</span></div><div class="score" id="score">—</div><div id="details" class="label">Loading score</div></section>
+<div id="score-announcement" class="sr-only" role="status" aria-atomic="true"></div>
+<section class="demo-feed"><h2>Ball by ball</h2><ul id="feed"><li>Loading deliveries</li></ul><button id="retry" hidden>Retry</button>
+<h2>Saved commentary</h2><ul id="saved-commentary"><li>Loading commentary…</li></ul></section>
+<section class="demo-predictions" aria-labelledby="prediction-title"><h2 id="prediction-title">Over predictions</h2>
+<p class="label">Simulated match · Buckets are 0–5, 6–10 and 11+ runs. Correct picks earn 10 points, adjacent picks earn 3.</p>
+<p id="prediction-status" role="status">Loading prediction overview…</p><ul id="prediction-rows"></ul>
+<p class="label">Read-only overview. Personal submissions and earned points require connected user accounts.</p></section>
+<section class="demo-chat"><h2>Fan chat</h2><p class="label">Read-only until account posting is available.</p>
+<p id="chat-status" class="label" role="status">Loading chat history…</p><ul id="chat"><li>Loading messages</li></ul></section>
+<p class="demo-footer"><a href="/#leaderboard">View leaderboard</a> · <a href="/">Cricket centre</a></p>
+<script type="module">
+const el = id => document.getElementById(id);
+document.querySelector('.skip').addEventListener('click',event=>{event.preventDefault();el('demo-main').focus();});
+let cursor = 0;
+let busy = false;
+let first = true;
+let waiting = false;
+let predictionRequest = 0;
+const chatMessages = new Map();
+let chatConfirmed = 0, chatLastSeen = 0;
+let chatLoading=false, lastPredictionData='', lastCommentaryData='';
+let lastAnnounced='', pendingAnnouncement='', announceTimer, lastAnnounceTime=0;
+function announceScore() {
+  if(document.hidden) return;
+  pendingAnnouncement='Innings '+el('innings').textContent+', '+el('score').textContent+
+    ', '+el('details').textContent;
+  const publish=()=>{
+    announceTimer=null;
+    if(!document.hidden && pendingAnnouncement!==lastAnnounced) {
+      lastAnnounced=pendingAnnouncement; lastAnnounceTime=Date.now();
+      el('score-announcement').textContent=lastAnnounced;
+    }
+  };
+  const wait=Math.max(0,10000-(Date.now()-lastAnnounceTime));
+  if(!wait) {clearTimeout(announceTimer);publish();}
+  else if(!announceTimer) announceTimer=setTimeout(publish,wait);
+}
+async function loadPredictions() {
+  const request=++predictionRequest;
+  try {
+    const response=await fetch('/api/matches/demo/predictions');
+    if(!response.ok) throw Error();
+    const data=await response.json();
+    if(request!==predictionRequest) return;
+    const fingerprint=JSON.stringify(data);
+    if(fingerprint===lastPredictionData) return;
+    lastPredictionData=fingerprint;
+    el('prediction-status').textContent='Innings '+data.innings+' · Over '+(data.currentOver+1)+
+      (data.currentLocked?' · Current over locked':' · Current over open')+
+      (data.nextOver==null?' · Final scheduled over':' · Next over '+(data.nextOver+1));
+    const rows=el('prediction-rows'); rows.replaceChildren();
+    if(!data.rows.length) rows.textContent='No predictions recorded yet.';
+    for(const row of data.rows) {
+      const item=document.createElement('li');
+      item.textContent='Innings '+row.innings+' · Over '+(row.over+1)+' · '+row.bucket+
+        ': '+row.predictions+' picks ('+row.settled+' settled'+(row.voided?', '+row.voided+' voided':'')+')';
+      rows.append(item);
+    }
+  } catch { if(request===predictionRequest) {lastPredictionData=''; el('prediction-status').textContent='Prediction overview unavailable.';} }
+}
+function addChat(message) {
+  if(message.match_id !== 'demo') return;
+  chatLastSeen=Math.max(chatLastSeen,message.id);
+  if(chatMessages.has(message.id)) return;
+  chatMessages.set(message.id, message);
+  if(chatMessages.size>100) chatMessages.delete(Math.min(...chatMessages.keys()));
+  const list = el('chat');
+  list.replaceChildren();
+  for (const item of [...chatMessages.values()].sort((a,b)=>a.id-b.id).slice(-100)) {
+    const row=document.createElement('li');
+    row.textContent=(item.username || item.subject) + ' · ' + item.text;
+    list.append(row);
+  }
+}
+async function loadChat() {
+  if(chatLoading) return;
+  chatLoading=true;
+  try {
+    let since=chatConfirmed, count=0;
+    while (true) {
+      const response=await fetch('/api/matches/demo/chat?since='+since);
+      if(!response.ok) throw Error();
+      const {messages}=await response.json();
+      if(!messages.length) break;
+      for(const message of messages) addChat(message);
+      count+=messages.length;
+      since=messages.at(-1).id;
+      chatConfirmed=Math.max(chatConfirmed,since);
+      if(messages.length<100) break;
+    }
+    if(!count && !chatMessages.size) el('chat').textContent='No messages yet.';
+    el('chat-status').textContent=chatMessages.size?'Chat history loaded':'No messages yet.';
+  } catch {
+    el('chat-status').textContent='Chat history unavailable. Reconnecting will retry.';
+    if(!chatMessages.size) el('chat').textContent='No cached messages.';
+  } finally { chatLoading=false; }
+}
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  try {
+    const [matchResponse, ballsResponse] = await Promise.all([
+      fetch('/api/matches/demo'), fetch('/api/matches/demo/balls?since=' + cursor)
+    ]);
+    if (!matchResponse.ok || !ballsResponse.ok) throw new Error('Unable to load match');
+    const match = await matchResponse.json();
+    const { balls } = await ballsResponse.json();
+    el('innings').textContent = match.innings;
+    el('score').textContent = match.score.runs + '/' + match.score.wickets;
+    el('details').textContent = match.score.overs + ' overs · RR ' + match.score.runRate;
+    announceScore();
+    if (first || waiting) { el('feed').replaceChildren(); first = false; waiting = false; }
+    for (const ball of balls) {
+      if (ball.seq <= cursor) continue;
+      const item = document.createElement('li');
+      item.textContent = 'Ball ' + ball.seq + ' · ' + ball.batter + ' · ' +
+        (ball.wicket ? 'Wicket' : ball.extras ? 'Wide' : ball.runs + ' runs');
+      el('feed').prepend(item);
+      cursor = ball.seq;
+    }
+    if (!cursor) { el('feed').textContent = 'Waiting for the first delivery'; waiting = true; }
+    while (el('feed').children.length > 100) el('feed').lastElementChild.remove();
+    el('status').textContent = 'Live';
+    el('status').className = 'live';
+    el('retry').hidden = true;
+  } catch {
+    el('status').textContent = 'Connection interrupted';
+    el('status').className = 'label';
+    el('retry').hidden = false;
+  } finally { busy = false; }
+}
+el('retry').addEventListener('click', refresh);
+function connect() {
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const socket = new WebSocket(protocol + '//' + location.host + '/ws?matchId=demo&since=' + cursor + '&chatSince=' + chatLastSeen);
+  socket.onopen = () => { el('status').textContent = 'Live'; loadChat(); };
+  socket.onmessage = async event => {
+    let ball;
+    try { ball = JSON.parse(event.data); } catch { return; }
+    if (ball.type === 'chat') { addChat(ball.message); return; }
+    if (ball.type !== 'ball' || ball.seq <= cursor) return;
+    if (ball.seq !== cursor + 1) { socket.close(); return; }
+    if (waiting) { el('feed').replaceChildren(); waiting = false; }
+    const item = document.createElement('li');
+    item.textContent = 'Ball ' + ball.seq + ' · ' + ball.batter + ' · ' +
+      (ball.wicket ? 'Wicket' : ball.extras ? 'Wide' : ball.runs + ' runs');
+    el('feed').prepend(item);
+    cursor = ball.seq;
+    el('innings').textContent = ball.innings;
+    el('score').textContent = ball.score.runs + '/' + ball.score.wickets;
+    el('details').textContent = ball.score.overs + ' overs · RR ' + ball.score.runRate;
+    announceScore();
+    while (el('feed').children.length > 100) el('feed').lastElementChild.remove();
+    if (ball.inningsEnded) {
+      try {
+        const response = await fetch('/api/matches/demo');
+        if (response.ok) {
+          const match = await response.json();
+          // A later delivery may have arrived while this request was in flight.
+          if (match.seq !== cursor) return;
+          el('innings').textContent = match.innings;
+          el('score').textContent = match.score.runs + '/' + match.score.wickets;
+          el('details').textContent = match.score.overs + ' overs · RR ' + match.score.runRate;
+          announceScore();
+        }
+      } catch { /* The next delivery will refresh the score. */ }
+    }
+  };
+  socket.onclose = () => {
+    el('status').textContent = 'Reconnecting';
+    setTimeout(connect, 1500);
+  };
+  socket.onerror = () => socket.close();
+}
+refresh().then(connect);
+loadPredictions();
+setInterval(loadPredictions,15000);
+async function loadCommentary() {
+  if(document.hidden) return;
+  const list=el('saved-commentary');
+  try {
+    const response=await fetch('/api/matches/demo/commentary');
+    if(!response.ok) throw Error();
+    const {commentary}=await response.json();
+    const fingerprint=JSON.stringify(commentary);
+    if(fingerprint===lastCommentaryData) return;
+    lastCommentaryData=fingerprint;
+    list.replaceChildren();
+    if(!commentary.length) list.textContent='Commentary is not available yet.';
+    for(const item of commentary) {
+      const row=document.createElement('li');
+      row.textContent='Ball #'+item.seq+' · '+item.text+' · '+(item.source==='ai-selected'?'AI-selected':'Factual');
+      list.append(row);
+    }
+  } catch { lastCommentaryData=''; list.textContent='Commentary unavailable. Retrying…'; }
+}
+loadCommentary();
+setInterval(loadCommentary,5000);
+</script>
+</main></body></html>

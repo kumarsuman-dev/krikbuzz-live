@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      NEWS_RSS_URL: ${NEWS_RSS_URL:-}
+      NEWS_PUBLISHER: ${NEWS_PUBLISHER:-}
+      CRICKET_API_TOKEN: ${CRICKET_API_TOKEN:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    volumes:
+      - cricket-data:/data
+volumes:
+  cricket-data:

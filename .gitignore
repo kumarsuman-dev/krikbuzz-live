@@ -1,0 +1,8 @@
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+node_modules/
+
+.env
+playwright-report/
+test-results/
