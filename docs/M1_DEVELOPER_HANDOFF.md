@@ -32,7 +32,7 @@ Existing prediction and chat records use textual subject identifiers.
 
 ## 3. Required API Contracts
 
-These are proposed APIs, not existing working routes.
+Signup, login, logout and current-user APIs are proposed contracts. None of the routes below is implemented in `src/server.js`.
 
 | Method | Endpoint | Request |
 |---|---|---|
@@ -83,11 +83,13 @@ Preserve existing tables, including:
 - `match_state`
 - `balls`
 
-Do not automatically assign ownership to historical prediction or chat records. Preserve them unless an approved migration mapping exists.
+Historical `subject` values are text and do not establish account ownership. Do not automatically map them to users. Preserve existing records unless an approved migration mapping exists.
 
 ## 6. M4 Predictions Integration
 
 Existing `src/predictions.js` contains internal prediction creation, locking, settlement and leaderboard logic.
+
+The two prediction types use separate tables and rules. `over_predictions` stores per-over buckets, scored 10/3/0 for exact, adjacent and other buckets. Demo overs are settled by the simulator and recovered from stored balls on startup. Real-provider over settlement is not connected. `fan_predictions` stores fixture winner and innings-score picks, closed at the fixture start. Completed fixtures award 10 or 0 for winners, and 10 for an exact innings score, 5 within 10 runs, or 0 otherwise. The leaderboard aggregates settled rows from both tables.
 
 The developer must:
 - Associate new predictions with verified account IDs.
@@ -100,6 +102,8 @@ The developer must:
 ## 7. M5 Chat Integration
 
 Existing `src/chat.js` handles persistent chat history and internal message insertion.
+
+The hub broadcasts stored messages and can replay them using `chatSince`. There is no public authenticated message submission route. The WebSocket `since` cursor tracks match events, including provider corrections, while `chatSince` tracks chat message IDs. These cursors are independent.
 
 The developer must:
 - Associate new messages with authenticated users.
