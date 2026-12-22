@@ -380,3 +380,48 @@ export function openAuth(
     }
   };
 }
+
+/**
+ * Idempotently bootstrap an initial admin account from environment variables on startup.
+ * Never exposes passwords, never modifies or overwrites existing accounts, and requires
+ * both ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD to be set together.
+ */
+export async function bootstrapAdmin(auth, env = process.env) {
+  const rawEmail = env.ADMIN_BOOTSTRAP_EMAIL ?? '';
+  const rawPassword = env.ADMIN_BOOTSTRAP_PASSWORD ?? '';
+  const rawName = env.ADMIN_BOOTSTRAP_NAME ?? 'Site Admin';
+  const hasEmail = Boolean(rawEmail.trim());
+  const hasPassword = Boolean(rawPassword);
+
+  if (!hasEmail && !hasPassword) return { status: 'skipped' };
+  if (hasEmail !== hasPassword) {
+    throw new AuthError(
+      'ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD must be configured together',
+      400,
+      'INVALID_BOOTSTRAP_CONFIG'
+    );
+  }
+
+  const normalizedEmail = validateEmail(rawEmail);
+  const cleanName = validateName(rawName);
+  validatePassword(rawPassword);
+
+  const existing = auth.listUsers().find(u => u.email === normalizedEmail);
+  if (existing) {
+    return { status: 'exists', email: normalizedEmail, role: existing.role };
+  }
+
+  try {
+    const user = await auth.createAdminUser({
+      name: cleanName,
+      email: normalizedEmail,
+      password: rawPassword
+    });
+    return { status: 'created', email: user.email, id: user.id, role: user.role };
+  } catch (error) {
+    if (error instanceof AuthError && error.code === 'EMAIL_EXISTS') {
+      return { status: 'exists', email: normalizedEmail };
+    }
+    throw error;
+  }
+}

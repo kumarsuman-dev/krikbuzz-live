@@ -409,6 +409,23 @@ test('match contract routes: /leaderboard, /ask and admin-only /simulate with We
     assert.equal(scoreAsk.status, 200);
     assert.match(scoreAsk.body.answer, /Demo Team 1/);
 
+    // Demo top-scorer Ask Match uses real persisted batterRuns without inventing data.
+    const topScorerAsk = await jsonReq(baseUrl, '/api/matches/demo/ask', {
+      method: 'POST',
+      body: { question: 'Who is the top scorer?' }
+    });
+    assert.equal(topScorerAsk.status, 200);
+    const demoState = store.state('demo');
+    const entries = Object.entries(demoState.batterRuns ?? {});
+    if (entries.length) {
+      const maxRuns = Math.max(...entries.map(([, runs]) => runs));
+      const topName = entries.find(([, runs]) => runs === maxRuns)[0];
+      assert.match(topScorerAsk.body.answer, new RegExp(topName));
+      assert.match(topScorerAsk.body.answer, new RegExp(String(maxRuns)));
+    } else {
+      assert.match(topScorerAsk.body.answer, /cannot answer/);
+    }
+
     const unsupportedAsk = await jsonReq(baseUrl, '/api/matches/demo/ask', {
       method: 'POST',
       body: { question: 'Who won the world cup in 1999?' }
