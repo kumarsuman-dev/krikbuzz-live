@@ -1,7 +1,8 @@
 /**
- * Deterministic local blocklist for non-production development fallback only.
- * This is NOT full AI moderation; production must use the OpenAI moderation API
- * and fail closed (HTTP 503) if unavailable.
+ * Deterministic local blocklist for non-production development fallback or
+ * explicit MODERATION_MODE=local deployments.
+ * This is NOT AI moderation; by default production requires the OpenAI
+ * moderation API and fails closed (HTTP 503) if unavailable.
  */
 const DEFAULT_LOCAL_BLOCKLIST = [
   /\bfuck(?:ing|er|ed|s)?\b/i,
@@ -15,6 +16,42 @@ const DEFAULT_LOCAL_BLOCKLIST = [
   /\bgo\s+die\b/i
 ];
 
+const LEET_MAP = {
+  '0': 'o',
+  '1': 'i',
+  '3': 'e',
+  '4': 'a',
+  '5': 's',
+  '7': 't',
+  '@': 'a',
+  '$': 's'
+};
+
+/**
+ * Normalize text for deterministic obfuscation checks:
+ * strips zero-width characters, maps basic leetspeak, collapses 3+ repeated
+ * letters, and joins spaced-out single letters (e.g., "f u c k").
+ */
+export function normalizeModerationText(text) {
+  if (typeof text !== 'string') return '';
+  let normalized = text
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .toLowerCase()
+    .replace(/[013457@$]/g, ch => LEET_MAP[ch] ?? ch)
+    .replace(/([a-z])\1{2,}/g, '$1$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Join sequences of 3+ single letters separated by spaces/dots/underscores/hyphens.
+  normalized = normalized.replace(
+    /\b(?:[a-z][ ._-]+){2,}[a-z]\b/g,
+    match => match.replace(/[ ._-]+/g, '')
+  );
+
+  return normalized;
+}
+
 /** Error thrown when required production moderation cannot be reached or configured. */
 export class ModerationUnavailableError extends Error {
   constructor(message = 'Chat moderation service unavailable') {
@@ -25,10 +62,12 @@ export class ModerationUnavailableError extends Error {
   }
 }
 
-/** Check text against the deterministic development-only blocklist. */
+/** Check text against the deterministic local blocklist (not AI moderation). */
 export function checkLocalBlocklist(text, patterns = DEFAULT_LOCAL_BLOCKLIST) {
   if (typeof text !== 'string') return { allowed: false, source: 'local-blocklist', reason: 'Invalid message' };
-  const blocked = patterns.some(pattern => pattern.test(text));
+  const normalized = normalizeModerationText(text);
+  const compact = normalized.replace(/([a-z])\1+/g, '$1');
+  const blocked = patterns.some(pattern => pattern.test(text) || pattern.test(normalized) || pattern.test(compact));
   return blocked
     ? { allowed: false, source: 'local-blocklist', reason: 'Message rejected by moderation' }
     : { allowed: true, source: 'local-blocklist' };
@@ -36,18 +75,23 @@ export function checkLocalBlocklist(text, patterns = DEFAULT_LOCAL_BLOCKLIST) {
 
 /**
  * Create a chat moderation service enforcing environment-specific policies:
- * - Production: requires OpenAI moderation; fails closed with HTTP 503 if missing or unreachable.
- * - Development/test: uses OpenAI moderation when configured and falls back to local blocklist on unavailability.
+ * - MODERATION_MODE=local (explicit opt-in only): deterministic local blocklist (not AI).
+ * - Production (default, including missing or invalid MODERATION_MODE): requires OpenAI
+ *   moderation; fails closed with HTTP 503 if missing or unreachable.
+ * - Development/test (default): uses OpenAI moderation when configured and falls back
+ *   to the local blocklist on unavailability.
  */
 export function createModerationService({
   apiKey = process.env.OPENAI_API_KEY ?? '',
   model = process.env.OPENAI_MODERATION_MODEL || 'omni-moderation-latest',
+  mode = process.env.MODERATION_MODE ?? '',
   isProduction = process.env.NODE_ENV === 'production',
   fetcher = fetch,
   timeoutMs = 5000,
   patterns = DEFAULT_LOCAL_BLOCKLIST
 } = {}) {
   const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+  const explicitLocalMode = typeof mode === 'string' && mode.trim().toLowerCase() === 'local';
 
   async function callOpenAiModeration(text) {
     const response = await fetcher('https://api.openai.com/v1/moderations', {
@@ -74,6 +118,10 @@ export function createModerationService({
 
   return {
     async check(text) {
+      if (explicitLocalMode) {
+        return checkLocalBlocklist(text, patterns);
+      }
+
       if (isProduction) {
         if (!cleanKey) {
           throw new ModerationUnavailableError('Chat moderation service unavailable');
