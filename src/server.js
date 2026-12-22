@@ -15,7 +15,7 @@ import { answerMatchQuestion } from './matchqa.js';
 import { attachBallHub } from './ballhub.js';
 import { openChat } from './chat.js';
 import { readAuthConfig, readConfig } from './config.js';
-import { AuthError, bootstrapAdmin, normalizeEmail, openAuth } from './auth.js';
+import { AuthError, normalizeEmail, openAuth } from './auth.js';
 import { requireAuth, requireRole } from './authmiddleware.js';
 import { createRateLimiter } from './ratelimit.js';
 import { createModerationService, ModerationUnavailableError } from './moderation.js';
@@ -265,16 +265,20 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         if (matchId === 'demo') {
           const demo = store.state('demo');
           const overs = `${Math.floor(demo.score.legalBalls / 6)}.${demo.score.legalBalls % 6}`;
-          const batting = Object.entries(demo.batterRuns ?? {})
-            .filter(([player, runs]) => player && Number.isFinite(runs))
-            .map(([player, runs]) => ({ innings: demo.innings, player, runs }));
+          const runRate = demo.score.legalBalls ? Number((demo.score.runs * 6 / demo.score.legalBalls).toFixed(2)) : 0;
+          const batting = Object.entries(demo.batterRuns ?? {}).map(([player, runs]) => ({
+            innings: demo.innings,
+            player,
+            runs
+          }));
           const snapshot = {
             innings: [{
               number: demo.innings,
               team: 'Demo Team ' + demo.innings,
               runs: demo.score.runs,
               wickets: demo.score.wickets,
-              overs
+              overs,
+              runRate
             }],
             batting,
             bowling: [],
@@ -422,7 +426,7 @@ export function createMatchServer(store, live, predictions, archive, chat, auth 
   return createServer(createMatchHandler(store, live, predictions, archive, chat, auth, options));
 }
 
-async function startApplication() {
+function startApplication() {
   const config = readConfig();
   const authConfig = readAuthConfig();
   if (config.databasePath !== ':memory:') {
@@ -438,12 +442,6 @@ async function startApplication() {
     isProduction: authConfig.isProduction
   });
   auth.purgeExpiredSessions();
-  const bootstrapResult = await bootstrapAdmin(auth);
-  if (bootstrapResult.status === 'created') {
-    console.log(`Initial admin bootstrapped: ${bootstrapResult.email} (remove ADMIN_BOOTSTRAP_* env vars)`);
-  } else if (bootstrapResult.status === 'exists') {
-    console.log(`Admin bootstrap skipped: account already exists (${bootstrapResult.email})`);
-  }
   const authLimiter = createRateLimiter({
     max: authConfig.authRateLimitMax,
     windowMs: authConfig.authRateLimitWindowMs
@@ -530,8 +528,9 @@ async function startApplication() {
 }
 
 if (import.meta.main) {
-  startApplication().catch(error => {
+  try { startApplication(); }
+  catch (error) {
     console.error('Krikbuzz Live startup failed: ' + error.message);
     process.exitCode = 1;
-  });
+  }
 }

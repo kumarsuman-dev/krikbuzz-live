@@ -57,10 +57,15 @@ export function answerMatchQuestion(match, question) {
     const names = [...new Set(rows.filter(b=>b.runs===top).map(b=>b.player))];
     return { answer: names.join(' and ') + ' scored ' + top + ' runs in the highest recorded innings.' };
   }
-  if (/^(what is (the )?(current )?score|what's (the )?(current )?score|current score|scorecard)$/.test(normalized)) {
+  if (/^(what is (the )?(current )?score( of (the )?match)?|what's (the )?(current )?score( of (the )?match)?|current score( of (the )?match)?|scorecard)$/.test(normalized)) {
     const innings = (match.innings ?? []).filter(i=>i.team && Number.isFinite(i.runs) && Number.isFinite(i.wickets));
     if (!innings.length) return unavailable;
-    return { answer: innings.map(i=>i.team + ' ' + i.runs + '/' + i.wickets + (i.overs != null ? ' (' + i.overs + ' overs)' : '')).join('; ') + '.' };
+    return {
+      answer: innings.map(i =>
+        i.team + ' ' + i.runs + '/' + i.wickets +
+        (i.overs != null ? ' (' + i.overs + ' overs' + (Number.isFinite(i.runRate) ? ', RR ' + i.runRate : '') + ')' : '')
+      ).join('; ') + '.'
+    };
   }
   if (/^(who (is|was) (the )?(top bowler|leading wicket taker)|who (has |have )?(taken|took) (the )?most wickets|most wickets|top bowler)$/.test(normalized)) {
     const rows = (match.bowling ?? []).filter(b=>b.player && Number.isFinite(b.wickets));
