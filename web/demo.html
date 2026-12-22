@@ -90,6 +90,7 @@ let predictionRequest = 0;
 const chatMessages = new Map();
 let chatConfirmed = 0, chatLastSeen = 0;
 let chatLoading=false, lastPredictionData='', lastCommentaryData='';
+let lastPredictionState = null;
 let lastAnnounced='', pendingAnnouncement='', announceTimer, lastAnnounceTime=0;
 // Session token is mirrored in sessionStorage (cleared on logout/401); never stored in localStorage.
 const SESSION_KEY = 'krikbuzz_session_token';
@@ -274,6 +275,10 @@ el('prediction-form').addEventListener('submit', async e => {
     if (!res.ok) {
       feedback.className = 'form-error';
       feedback.textContent = data.error || 'Could not submit prediction.';
+      if (res.status === 409) {
+        lastPredictionData = '';
+        await loadPredictions();
+      }
       return;
     }
     feedback.className = 'form-ok';
@@ -343,6 +348,49 @@ function announceScore() {
   if(!wait) {clearTimeout(announceTimer);publish();}
   else if(!announceTimer) announceTimer=setTimeout(publish,wait);
 }
+function syncPredictionControls(data) {
+  lastPredictionState = data;
+  const statusEl = el('prediction-status');
+  statusEl.textContent='Innings '+data.innings+' · Over '+(data.currentOver+1)+
+    (data.currentLocked?' · Current over locked':' · Current over open')+
+    (data.nextOver==null?' · Final scheduled over':' · Next over '+(data.nextOver+1));
+
+  const openOvers = new Set();
+  if (!data.currentLocked && data.currentOver >= 0 && data.currentOver < 20) {
+    openOvers.add(data.currentOver);
+  }
+  if (data.nextOver != null && data.nextOver >= 0 && data.nextOver < 20) {
+    openOvers.add(data.nextOver);
+  }
+
+  const inningsEl = el('pred-innings');
+  const overEl = el('pred-over');
+  const submitBtn = el('pred-submit');
+  inningsEl.value = String(data.innings);
+  for (const opt of inningsEl.options) {
+    opt.disabled = Number(opt.value) !== data.innings;
+  }
+
+  for (const opt of overEl.options) {
+    const overNum = Number(opt.value);
+    const isOpen = openOvers.has(overNum);
+    opt.disabled = !isOpen;
+    opt.textContent = 'Over ' + (overNum + 1) + (isOpen ? ' (open)' : '');
+  }
+
+  const currentSelection = Number(overEl.value);
+  if (openOvers.size > 0) {
+    submitBtn.disabled = false;
+    if (!openOvers.has(currentSelection)) {
+      const targetOver = data.currentLocked && data.nextOver != null ? data.nextOver : data.currentOver;
+      overEl.value = String(targetOver);
+    }
+  } else {
+    submitBtn.disabled = true;
+    statusEl.textContent += ' · Waiting for next innings to open predictions.';
+  }
+}
+
 async function loadPredictions() {
   const request=++predictionRequest;
   try {
@@ -353,14 +401,7 @@ async function loadPredictions() {
     const fingerprint=JSON.stringify(data);
     if(fingerprint===lastPredictionData) return;
     lastPredictionData=fingerprint;
-    el('prediction-status').textContent='Innings '+data.innings+' · Over '+(data.currentOver+1)+
-      (data.currentLocked?' · Current over locked':' · Current over open')+
-      (data.nextOver==null?' · Final scheduled over':' · Next over '+(data.nextOver+1));
-    if (document.activeElement !== el('pred-innings')) el('pred-innings').value = String(data.innings);
-    if (document.activeElement !== el('pred-over')) {
-      const targetOver = data.currentLocked && data.nextOver != null ? data.nextOver : data.currentOver;
-      el('pred-over').value = String(targetOver);
-    }
+    syncPredictionControls(data);
     const rows=el('prediction-rows'); rows.replaceChildren();
     if(!data.rows.length) rows.textContent='No predictions recorded yet.';
     for(const row of data.rows) {
@@ -464,6 +505,26 @@ function connect() {
     el('details').textContent = ball.score.overs + ' overs · RR ' + ball.score.runRate;
     announceScore();
     while (el('feed').children.length > 100) el('feed').lastElementChild.remove();
+    // Keep prediction window in sync with live deliveries without weakening backend locking.
+    const ballCurrentOver = Math.floor(ball.score.legalBalls / 6);
+    const ballNextOver = ballCurrentOver + 1 < 20 ? ballCurrentOver + 1 : null;
+    const ballLocked = ball.score.legalBalls % 6 !== 0 || (!ball.legal && (ball.extras || 0) > 0);
+    if (!ball.inningsEnded && lastPredictionState &&
+        (lastPredictionState.innings !== ball.innings ||
+         lastPredictionState.currentOver !== ballCurrentOver ||
+         lastPredictionState.currentLocked !== ballLocked)) {
+      syncPredictionControls({
+        ...lastPredictionState,
+        innings: ball.innings,
+        currentOver: ballCurrentOver,
+        currentLocked: ballLocked,
+        nextOver: ballNextOver
+      });
+    }
+    if (ball.completedOverRuns != null) {
+      loadPredictions();
+      if (currentUser) loadMyPredictions();
+    }
     if (ball.inningsEnded) {
       try {
         const response = await fetch('/api/matches/demo');
@@ -475,6 +536,9 @@ function connect() {
           el('score').textContent = match.score.runs + '/' + match.score.wickets;
           el('details').textContent = match.score.overs + ' overs · RR ' + match.score.runRate;
           announceScore();
+          lastPredictionData = '';
+          loadPredictions();
+          if (currentUser) loadMyPredictions();
         }
       } catch { /* The next delivery will refresh the score. */ }
     }
