@@ -493,7 +493,7 @@ function startApplication() {
       if (ball.inningsEnded) predictions.recoverDemo(store);
     } catch (error) { console.error(error); }
   }, 3000);
-  server.listen(config.port, '0.0.0.0', () => console.log('Krikbuzz Live listening on port ' + config.port));
+  server.listen(config.port, '0.0.0.0', () => console.log('Krikbuzz Live listening on 0.0.0.0:' + config.port));
   let stopping = false;
   const stop = () => {
     if (stopping) return;
