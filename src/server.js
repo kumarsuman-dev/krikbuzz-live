@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { openStore } from './store.js';
 import { scoreDisplay } from './cricket.js';
 import { createLiveService } from './live.js';
@@ -421,6 +422,9 @@ export function createMatchServer(store, live, predictions, archive, chat, auth 
 function startApplication() {
   const config = readConfig();
   const authConfig = readAuthConfig();
+  if (config.databasePath !== ':memory:') {
+    mkdirSync(dirname(config.databasePath), { recursive: true });
+  }
   const store = openStore(config.databasePath);
   const predictions = openPredictions(config.databasePath);
   predictions.recoverDemo(store);
@@ -489,7 +493,7 @@ function startApplication() {
       if (ball.inningsEnded) predictions.recoverDemo(store);
     } catch (error) { console.error(error); }
   }, 3000);
-  server.listen(config.port, () => console.log('Krikbuzz Live listening on port ' + config.port));
+  server.listen(config.port, '0.0.0.0', () => console.log('Krikbuzz Live listening on port ' + config.port));
   let stopping = false;
   const stop = () => {
     if (stopping) return;

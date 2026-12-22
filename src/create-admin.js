@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { readAuthConfig, readConfig } from './config.js';
 import { openAuth } from './auth.js';
@@ -83,6 +85,9 @@ export async function runAdminCli(argv = process.argv.slice(2), env = process.en
   const options = parseArgs(argv);
   const { databasePath } = readConfig(env);
   const { isProduction, sessionSecret, sessionTtlMs } = readAuthConfig(env);
+  if (databasePath !== ':memory:') {
+    mkdirSync(dirname(databasePath), { recursive: true });
+  }
   const auth = openAuth(databasePath, { isProduction, sessionSecret, sessionTtlMs });
   try {
     if (options.promote) {
