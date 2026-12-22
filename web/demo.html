@@ -84,6 +84,7 @@ li,p{overflow-wrap:anywhere}
   <label>Question <input id="ask-input" type="text" maxlength="500" placeholder="What is the current score?" required></label>
   <button id="ask-submit" type="submit">Ask</button>
 </form>
+<p id="ask-snapshot" class="label" hidden></p>
 <p id="ask-answer" class="label" role="status"></p></section>
 <p class="demo-footer"><a href="/#leaderboard">View leaderboard</a> · <a href="/">Cricket centre</a></p>
 <script type="module">
@@ -240,18 +241,29 @@ el('auth-form').addEventListener('submit', async e => {
   }
 });
 
+let askRequest = 0;
+let pendingAsk = null;
+let pendingQuestion = '';
+
 el('ask-form').addEventListener('submit', async e => {
   e.preventDefault();
   const input = el('ask-input');
-  const btn = el('ask-submit');
   const answer = el('ask-answer');
+  const snapshot = el('ask-snapshot');
   const question = input.value.trim();
   if (!question) {
     answer.className = 'form-error';
     answer.textContent = 'Please enter a question.';
+    snapshot.hidden = true;
     return;
   }
-  btn.disabled = true;
+  if (pendingAsk && pendingQuestion === question) return;
+  const request = ++askRequest;
+  pendingAsk?.abort();
+  const controller = new AbortController();
+  pendingAsk = controller;
+  pendingQuestion = question;
+  snapshot.hidden = true;
   el('ask-form').setAttribute('aria-busy', 'true');
   answer.className = 'label';
   answer.textContent = 'Checking stored match data…';
@@ -259,9 +271,11 @@ el('ask-form').addEventListener('submit', async e => {
     const res = await fetch('/api/matches/demo/ask', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ question })
+      body: JSON.stringify({ question }),
+      signal: controller.signal
     });
     const data = await res.json().catch(() => ({}));
+    if (request !== askRequest) return;
     if (!res.ok) {
       answer.className = 'form-error';
       answer.textContent = data.error || 'Question service unavailable. Try again.';
@@ -269,12 +283,18 @@ el('ask-form').addEventListener('submit', async e => {
     }
     answer.className = 'form-ok';
     answer.textContent = data.answer || 'The available match data cannot answer that question.';
+    snapshot.textContent = 'Answer snapshot · received at ' + new Date().toLocaleTimeString();
+    snapshot.hidden = false;
   } catch {
+    if (request !== askRequest) return;
     answer.className = 'form-error';
     answer.textContent = 'Question service unavailable. Try again.';
   } finally {
-    btn.disabled = false;
-    el('ask-form').removeAttribute('aria-busy');
+    if (request === askRequest) {
+      pendingAsk = null;
+      pendingQuestion = '';
+      el('ask-form').removeAttribute('aria-busy');
+    }
   }
 });
 
@@ -358,43 +378,6 @@ el('prediction-form').addEventListener('submit', async e => {
   }
 });
 
-el('ask-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const input = el('ask-input');
-  const btn = el('ask-submit');
-  const answer = el('ask-answer');
-  const question = input.value.trim();
-  if (!question) {
-    answer.className = 'form-error';
-    answer.textContent = 'Please enter a question.';
-    return;
-  }
-  btn.disabled = true;
-  el('ask-form').setAttribute('aria-busy', 'true');
-  answer.className = 'label';
-  answer.textContent = 'Checking stored match data…';
-  try {
-    const res = await fetch('/api/matches/demo/ask', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ question })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      answer.className = 'form-error';
-      answer.textContent = data.error || 'Question service unavailable. Try again.';
-      return;
-    }
-    answer.className = 'form-ok';
-    answer.textContent = data.answer || 'The available match data cannot answer that question.';
-  } catch {
-    answer.className = 'form-error';
-    answer.textContent = 'Question service unavailable. Try again.';
-  } finally {
-    btn.disabled = false;
-    el('ask-form').removeAttribute('aria-busy');
-  }
-});
 
 el('chat-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -437,43 +420,6 @@ el('chat-form').addEventListener('submit', async e => {
   }
 });
 
-el('ask-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const input = el('ask-input');
-  const btn = el('ask-submit');
-  const answer = el('ask-answer');
-  const question = input.value.trim();
-  if (!question) {
-    answer.className = 'form-error';
-    answer.textContent = 'Please enter a question.';
-    return;
-  }
-  btn.disabled = true;
-  el('ask-form').setAttribute('aria-busy', 'true');
-  answer.className = 'label';
-  answer.textContent = 'Checking stored match data…';
-  try {
-    const res = await fetch('/api/matches/demo/ask', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ question })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      answer.className = 'form-error';
-      answer.textContent = data.error || 'Question service unavailable. Try again.';
-      return;
-    }
-    answer.className = 'form-ok';
-    answer.textContent = data.answer || 'The available match data cannot answer that question.';
-  } catch {
-    answer.className = 'form-error';
-    answer.textContent = 'Question service unavailable. Try again.';
-  } finally {
-    btn.disabled = false;
-    el('ask-form').removeAttribute('aria-busy');
-  }
-});
 function announceScore() {
   if(document.hidden) return;
   pendingAnnouncement='Innings '+el('innings').textContent+', '+el('score').textContent+
