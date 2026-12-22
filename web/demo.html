@@ -11,7 +11,7 @@ header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-be
 h1{font-size:clamp(1.3rem,2.5vw,2rem);margin:0;font-style:italic;letter-spacing:-.05em}h2{font-size:1.3rem;margin:0 0 14px}a{color:var(--blue)}a:focus-visible,button:focus-visible{outline:3px solid #65c2ff;outline-offset:3px}
 section{background:linear-gradient(135deg,#12223a,#0e1c30);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}
 .demo-score{grid-column:1/-1;text-align:center;background:radial-gradient(ellipse at 15% 0%,#195da4,transparent 48%),linear-gradient(180deg,#0c315c 0%,#102c49 75%,#254c37 75%);border-color:#285589;padding:28px}
-.demo-feed{grid-column:1;grid-row:3 / span 2}.demo-predictions{grid-column:2;grid-row:3;background:linear-gradient(130deg,#291775,#171a43);border-color:#5745aa}.demo-chat{grid-column:2;grid-row:4}
+.demo-feed{grid-column:1;grid-row:3 / span 3}.demo-predictions{grid-column:2;grid-row:3;background:linear-gradient(130deg,#291775,#171a43);border-color:#5745aa}.demo-chat{grid-column:2;grid-row:4}.demo-ask{grid-column:2;grid-row:5;background:linear-gradient(120deg,#172a50,#131e39)}
 .label{color:var(--muted);font-size:.9rem}.score{font-size:clamp(3rem,7vw,5rem);font-weight:800;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.live{color:#fff;background:#df293c;border-radius:99px;padding:5px 12px;font-weight:700}
 li{padding:12px 0;border-bottom:1px solid var(--line);list-style:none}ul{padding:0;margin:0}.demo-feed ul,.demo-chat ul{border-left:2px solid #279fff;padding-left:16px}
 button{background:#187bc5;color:#fff;border:1px solid #438fce;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}button:disabled{opacity:.6;cursor:not-allowed}.demo-footer{grid-column:1/-1}
@@ -29,7 +29,7 @@ input:focus-visible,select:focus-visible{outline:3px solid #65c2ff;outline-offse
 li,p{overflow-wrap:anywhere}
 @media(max-width:380px){main{padding:10px;gap:10px}section,.demo-score{padding:12px}.score{font-size:2.8rem}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:14px;gap:12px}header,.demo-score,.demo-feed,.demo-predictions,.demo-chat,.demo-footer{grid-column:1;grid-row:auto}section{padding:14px}}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:14px;gap:12px}header,.demo-score,.demo-feed,.demo-predictions,.demo-chat,.demo-ask,.demo-footer{grid-column:1;grid-row:auto}section{padding:14px}}
 </style>
 </head>
 <body><a class="skip" href="#demo-main">Skip to content</a><main id="demo-main" tabindex="-1">
@@ -78,6 +78,13 @@ li,p{overflow-wrap:anywhere}
 </form>
 <p id="chat-feedback" class="label" role="status"></p>
 <p id="chat-status" class="label" role="status">Loading chat history…</p><ul id="chat"><li>Loading messages</li></ul></section>
+<section class="demo-ask" aria-labelledby="ask-title"><h2 id="ask-title">Ask the Match</h2>
+<p class="label">Ask about the recorded demo scorecard.</p>
+<form id="ask-form" class="inline-form">
+  <label>Question <input id="ask-input" type="text" maxlength="500" placeholder="What is the current score?" required></label>
+  <button id="ask-submit" type="submit">Ask</button>
+</form>
+<p id="ask-answer" class="label" role="status"></p></section>
 <p class="demo-footer"><a href="/#leaderboard">View leaderboard</a> · <a href="/">Cricket centre</a></p>
 <script type="module">
 const el = id => document.getElementById(id);
@@ -213,6 +220,44 @@ el('auth-form').addEventListener('submit', async e => {
   }
 });
 
+el('ask-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const input = el('ask-input');
+  const btn = el('ask-submit');
+  const answer = el('ask-answer');
+  const question = input.value.trim();
+  if (!question) {
+    answer.className = 'form-error';
+    answer.textContent = 'Please enter a question.';
+    return;
+  }
+  btn.disabled = true;
+  el('ask-form').setAttribute('aria-busy', 'true');
+  answer.className = 'label';
+  answer.textContent = 'Checking stored match data…';
+  try {
+    const res = await fetch('/api/matches/demo/ask', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      answer.className = 'form-error';
+      answer.textContent = data.error || 'Question service unavailable. Try again.';
+      return;
+    }
+    answer.className = 'form-ok';
+    answer.textContent = data.answer || 'The available match data cannot answer that question.';
+  } catch {
+    answer.className = 'form-error';
+    answer.textContent = 'Question service unavailable. Try again.';
+  } finally {
+    btn.disabled = false;
+    el('ask-form').removeAttribute('aria-busy');
+  }
+});
+
 el('logout-btn').addEventListener('click', async () => {
   try {
     if (authToken) {
@@ -293,6 +338,44 @@ el('prediction-form').addEventListener('submit', async e => {
   }
 });
 
+el('ask-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const input = el('ask-input');
+  const btn = el('ask-submit');
+  const answer = el('ask-answer');
+  const question = input.value.trim();
+  if (!question) {
+    answer.className = 'form-error';
+    answer.textContent = 'Please enter a question.';
+    return;
+  }
+  btn.disabled = true;
+  el('ask-form').setAttribute('aria-busy', 'true');
+  answer.className = 'label';
+  answer.textContent = 'Checking stored match data…';
+  try {
+    const res = await fetch('/api/matches/demo/ask', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      answer.className = 'form-error';
+      answer.textContent = data.error || 'Question service unavailable. Try again.';
+      return;
+    }
+    answer.className = 'form-ok';
+    answer.textContent = data.answer || 'The available match data cannot answer that question.';
+  } catch {
+    answer.className = 'form-error';
+    answer.textContent = 'Question service unavailable. Try again.';
+  } finally {
+    btn.disabled = false;
+    el('ask-form').removeAttribute('aria-busy');
+  }
+});
+
 el('chat-form').addEventListener('submit', async e => {
   e.preventDefault();
   const input = el('chat-input');
@@ -331,6 +414,44 @@ el('chat-form').addEventListener('submit', async e => {
     feedback.textContent = 'Chat service unavailable.';
   } finally {
     btn.disabled = false;
+  }
+});
+
+el('ask-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const input = el('ask-input');
+  const btn = el('ask-submit');
+  const answer = el('ask-answer');
+  const question = input.value.trim();
+  if (!question) {
+    answer.className = 'form-error';
+    answer.textContent = 'Please enter a question.';
+    return;
+  }
+  btn.disabled = true;
+  el('ask-form').setAttribute('aria-busy', 'true');
+  answer.className = 'label';
+  answer.textContent = 'Checking stored match data…';
+  try {
+    const res = await fetch('/api/matches/demo/ask', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      answer.className = 'form-error';
+      answer.textContent = data.error || 'Question service unavailable. Try again.';
+      return;
+    }
+    answer.className = 'form-ok';
+    answer.textContent = data.answer || 'The available match data cannot answer that question.';
+  } catch {
+    answer.className = 'form-error';
+    answer.textContent = 'Question service unavailable. Try again.';
+  } finally {
+    btn.disabled = false;
+    el('ask-form').removeAttribute('aria-busy');
   }
 });
 function announceScore() {

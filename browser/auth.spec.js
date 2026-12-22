@@ -111,3 +111,15 @@ test('protected APIs, fan/admin role separation and mobile responsive account vi
   await expect(page.getByRole('heading', { name: 'User accounts' })).toBeVisible();
   await expect(page.locator('#content')).toContainText('mobilefan@example.com');
 });
+
+test('demo Ask Match answers grounded score questions and refuses unsupported ones', async ({ page }) => {
+  await page.goto('/demo');
+  await expect(page.getByRole('heading', { name: 'Ask the Match' })).toBeVisible();
+  await page.locator('#ask-input').fill('What is the current score?');
+  await page.locator('#ask-submit').click();
+  await expect(page.locator('#ask-answer')).toContainText('Demo Team 1');
+
+  await page.locator('#ask-input').fill('Who won the 1999 world cup?');
+  await page.locator('#ask-submit').click();
+  await expect(page.locator('#ask-answer')).toContainText('cannot answer');
+});
