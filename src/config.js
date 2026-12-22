@@ -12,3 +12,34 @@ export function readConfig(env = process.env) {
   }
   return { port, databasePath };
 }
+
+/** Read and validate authentication and rate-limit configuration. */
+export function readAuthConfig(env = process.env) {
+  const isProduction = env.NODE_ENV === 'production';
+  const sessionSecret = env.AUTH_SESSION_SECRET ?? '';
+  if (sessionSecret && sessionSecret.trim().length < 16) {
+    throw new Error('AUTH_SESSION_SECRET must contain at least 16 non-whitespace characters');
+  }
+  if (isProduction && !sessionSecret.trim()) {
+    throw new Error('AUTH_SESSION_SECRET is required in production');
+  }
+  const sessionTtlHours = Number(env.SESSION_TTL_HOURS ?? 168);
+  if (!Number.isInteger(sessionTtlHours) || sessionTtlHours < 1 || sessionTtlHours > 8760) {
+    throw new Error('SESSION_TTL_HOURS must be an integer between 1 and 8760');
+  }
+  const authRateLimitMax = Number(env.AUTH_RATE_LIMIT_MAX ?? 10);
+  if (!Number.isInteger(authRateLimitMax) || authRateLimitMax < 1 || authRateLimitMax > 1000) {
+    throw new Error('AUTH_RATE_LIMIT_MAX must be an integer between 1 and 1000');
+  }
+  const authRateLimitWindowMs = Number(env.AUTH_RATE_LIMIT_WINDOW_MS ?? 60000);
+  if (!Number.isInteger(authRateLimitWindowMs) || authRateLimitWindowMs < 1000 || authRateLimitWindowMs > 3600000) {
+    throw new Error('AUTH_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000');
+  }
+  return {
+    isProduction,
+    sessionSecret,
+    sessionTtlMs: sessionTtlHours * 3600 * 1000,
+    authRateLimitMax,
+    authRateLimitWindowMs
+  };
+}

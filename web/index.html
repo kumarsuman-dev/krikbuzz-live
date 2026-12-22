@@ -110,7 +110,7 @@ summary:focus-visible,select:focus-visible{outline:3px solid #65c2ff;outline-off
 <a href="#home"><svg class="nav-icon" aria-hidden="true"><use href="#icon-home"/></svg>Home <span id="nav-live" class="nav-live" hidden>Live</span></a>
 <a href="#scores"><svg class="nav-icon" aria-hidden="true"><use href="#icon-match"/></svg>Matches</a>
 </div>
-<div class="nav-extra"><button id="rank"><svg class="nav-icon" aria-hidden="true"><use href="#icon-rank"/></svg> Leaderboard</button></div>
+<div class="nav-extra"><button id="rank"><svg class="nav-icon" aria-hidden="true"><use href="#icon-rank"/></svg> Leaderboard</button><button id="account-btn">Account</button><button id="admin-btn" hidden>Admin</button></div>
 </nav>
 <main id="main-content" tabindex="-1">
 <div class="eyebrow" id="eyebrow">MATCH DESK</div>
@@ -132,6 +132,55 @@ const node = (tag, text, cls) => { const n = document.createElement(tag); if(tex
 let matches = [], filter = 'live', stream, selected, section = 'home', homeKey, homeNeedsRefresh=false, rankRequest=0, rankPeriod='overall', listStale=false;
 let lastScore='', pendingScore='', announcementTimer, lastAnnouncement=0;
 let deliveryLimit=60;
+// Token is mirrored in sessionStorage (never localStorage); cleared on logout or 401.
+const SESSION_KEY = 'krikbuzz_session_token';
+let authToken = null;
+let currentUser = null;
+
+function setToken(token) {
+  authToken = token || null;
+  try {
+    if (authToken) sessionStorage.setItem(SESSION_KEY, authToken);
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch { /* sessionStorage unavailable */ }
+}
+
+function authHeaders(extra = {}) {
+  const headers = { ...extra };
+  if (authToken) headers.authorization = 'Bearer ' + authToken;
+  return headers;
+}
+
+function updateNavAuth() {
+  const acctBtn = $('account-btn');
+  const adminBtn = $('admin-btn');
+  if (acctBtn) acctBtn.textContent = currentUser ? currentUser.name : 'Account';
+  if (adminBtn) adminBtn.hidden = !(currentUser && currentUser.role === 'admin');
+}
+
+async function restoreSession() {
+  let saved = null;
+  try { saved = sessionStorage.getItem(SESSION_KEY); } catch {}
+  if (!saved) { updateNavAuth(); return; }
+  authToken = saved;
+  try {
+    const res = await fetch('/api/auth/me', { headers: authHeaders() });
+    if (!res.ok) {
+      setToken(null);
+      currentUser = null;
+    } else {
+      currentUser = (await res.json()).user;
+    }
+  } catch {
+    currentUser = null;
+  }
+  updateNavAuth();
+  if (section === 'account' || section === 'admin') route();
+  document.querySelector('[data-chat-match]')?.refreshComposer?.();
+}
+
+$('account-btn').onclick = () => { location.hash = 'account'; };
+$('admin-btn').onclick = () => { location.hash = 'admin'; };
 function announceScore(match,stale) {
   if(stale || match?.status!=='live' || document.hidden) {
     clearTimeout(announcementTimer); announcementTimer=null; pendingScore=''; return;
@@ -225,9 +274,10 @@ async function rankPanel() {
     if(!rankings.length) { body.textContent='No settled predictions yet.'; return panel; }
     const list=node('ol',null,'rank-list');
     for(const row of rankings.slice(0,3)) {
+      const label = row.displayName || row.subject;
       const item=node('li'); item.append(node('span',row.rank+'.','rank-number'),
-        node('span',String(row.subject).slice(0,1).toUpperCase(),'rank-avatar'),
-        node('span',row.subject,'rank-name'),node('span',row.points+' pts','rank-points')); list.append(item);
+        node('span',String(label).slice(0,1).toUpperCase(),'rank-avatar'),
+        node('span',label,'rank-name'),node('span',row.points+' pts','rank-points')); list.append(item);
     }
     body.append(list);
   } catch { body.textContent='Rankings unavailable.'; }
@@ -262,7 +312,54 @@ function chatPanel(id) {
   panel.append(heading('Fan Chat','◌'));
   const status=node('p','Loading chat history…','muted'); status.setAttribute('role','status');
   const list=node('ul',null,'comment-list'), messages=new Map();
-  panel.append(status,list,node('p','Read-only until account posting is available.','muted'));
+  const composerWrap=node('div',null,'panel');
+  const form=node('form'), label=node('label','Message '), input=node('input');
+  input.required=true; input.maxLength=500; input.placeholder='Share your match reaction…';
+  label.append(input);
+  const sendBtn=node('button','Send'); sendBtn.type='submit';
+  form.append(label,sendBtn);
+  const feedback=node('p','','muted'); feedback.setAttribute('role','status');
+  const guestPrompt=node('p');
+  guestPrompt.className='muted';
+  guestPrompt.append('Sign in on ',link('Account','#account'),' to post messages.');
+  composerWrap.append(form,feedback,guestPrompt);
+  panel.refreshComposer=()=>{
+    const signedIn=Boolean(currentUser && authToken);
+    form.hidden=!signedIn;
+    guestPrompt.hidden=signedIn;
+    if(signedIn && !feedback.textContent) feedback.textContent='Posting as '+currentUser.name;
+  };
+  panel.refreshComposer();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const text=input.value.trim();
+    if(!text) return;
+    sendBtn.disabled=true;
+    feedback.textContent='Sending…';
+    try {
+      const submissionKey=(crypto?.randomUUID ? crypto.randomUUID() : String(Date.now())+'-'+Math.random());
+      const res=await fetch('/api/matches/'+id+'/chat',{
+        method:'POST',
+        headers:authHeaders({'content-type':'application/json'}),
+        body:JSON.stringify({text,submissionKey})
+      });
+      const data=await res.json().catch(()=>({}));
+      if(res.status===401) {
+        setToken(null); currentUser=null; updateNavAuth(); panel.refreshComposer();
+        feedback.textContent='Session expired. Please sign in again.';
+        return;
+      }
+      if(!res.ok) {
+        feedback.textContent=data.error||'Message could not be sent.';
+        return;
+      }
+      input.value='';
+      feedback.textContent='Message sent.';
+      if(data.message) panel.addMessage(data.message);
+    } catch { feedback.textContent='Chat service unavailable.'; }
+    finally { sendBtn.disabled=false; }
+  };
+  panel.append(status,list,composerWrap);
   panel.chatCursor=0;
   panel.addMessage=message=>{
     if(message.match_id!==String(id) || messages.has(message.id)) return;
@@ -375,7 +472,8 @@ async function refreshRanks(period) {
     if(!response.ok) throw Error();
     const {rankings}=await response.json();
     if(selected!=='rank' || request!==rankRequest) return;
-    output.replaceChildren(table('Rankings',rankings,[['Rank','rank'],['Account','subject'],['Points','points'],['Evaluated','evaluated'],['Accuracy','accuracy']]));
+    const rows = rankings.map(r => ({ ...r, accountLabel: r.displayName || r.subject }));
+    output.replaceChildren(table('Rankings',rows,[['Rank','rank'],['Account','accountLabel'],['Points','points'],['Evaluated','evaluated'],['Accuracy','accuracy']]));
     $('status').textContent='Rankings use UTC settlement dates.';
   } catch { if(selected==='rank' && request===rankRequest) $('status').textContent='Rankings unavailable.'; }
 }
@@ -602,11 +700,17 @@ function route(event) {
   document.body.classList.remove('has-live');
   if(section==='leaderboard') $('rank').setAttribute('aria-current','page');
   else $('rank').removeAttribute('aria-current');
+  if(section==='account') $('account-btn').setAttribute('aria-current','page');
+  else $('account-btn').removeAttribute('aria-current');
+  if(section==='admin') $('admin-btn').setAttribute('aria-current','page');
+  else $('admin-btn').removeAttribute('aria-current');
   for(const a of document.querySelectorAll('.navlinks a')) {
     const current=a.hash==='#'+section || (section==='match' && a.hash==='#scores');
     if(current) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
   }
   stream?.close();
+  if(section==='account') return showAccount();
+  if(section==='admin') return showAdmin();
   if(section==='leaderboard') return showRanks();
   if(section==='series') return catalogPage('series',/^\d+$/.test(id??'')?id:null);
   if(section==='player'&&/^\d+$/.test(id??'')) return catalogPage('player',id);
@@ -836,6 +940,131 @@ async function load() {
     }
   } catch { if(!selected) $('status').textContent='Provider unavailable. Retry automatically.'; }
 }
+async function showAccount() {
+  selected='account'; $('tabs').hidden=true; $('title').textContent='Account';
+  const c=$('content'); c.replaceChildren();
+  const card=node('section',null,'card');
+  if(currentUser && authToken) {
+    $('status').textContent='Signed in as '+currentUser.name;
+    card.append(node('h2','Signed-in profile'));
+    card.append(node('p','Name: '+currentUser.name),node('p','Email: '+currentUser.email),node('p','Role: '+currentUser.role));
+    const actions=node('div',null,'tabs');
+    const logoutBtn=button('Sign out',async()=>{
+      logoutBtn.disabled=true;
+      try { await fetch('/api/auth/logout',{method:'POST',headers:authHeaders()}); } catch {}
+      setToken(null); currentUser=null; updateNavAuth(); showAccount();
+    });
+    const demoLink=link('Go to simulated match predictions →','/demo');
+    actions.append(logoutBtn,demoLink);
+    card.append(actions);
+    const histCard=node('section',null,'card panel');
+    histCard.append(node('h2','My over predictions'),node('p','Loading personal history…','muted'));
+    c.append(card,histCard);
+    try {
+      const res=await fetch('/api/predictions/me',{headers:authHeaders()});
+      if(res.status===401) { setToken(null); currentUser=null; updateNavAuth(); return showAccount(); }
+      if(!res.ok) throw Error();
+      const data=await res.json();
+      const rows=(data.overPredictions??[]).map(r=>({
+        innings:r.innings, over:r.over_number+1, bucket:r.bucket,
+        result:r.points!=null?r.points+' pts':(r.settled_at?'Voided':'Pending')
+      }));
+      histCard.replaceChildren(table('My over predictions',rows,[['Innings','innings'],['Over','over'],['Bucket','bucket'],['Result','result']]));
+    } catch { histCard.replaceChildren(node('h2','My over predictions'),node('p','Prediction history unavailable.','muted')); }
+    return;
+  }
+  $('status').textContent='Sign in or create a fan account.';
+  let mode='login';
+  const tabs=node('div',null,'tabs');
+  const loginTab=button('Sign in',()=>setMode('login'));
+  const signupTab=button('Create account',()=>setMode('signup'));
+  tabs.append(loginTab,signupTab);
+  const form=node('form');
+  const nameInput=node('input'); nameInput.type='text'; nameInput.minLength=2; nameInput.maxLength=80; nameInput.autocomplete='name';
+  const nameLabel=node('label','Name '); nameLabel.append(nameInput);
+  const emailInput=node('input'); emailInput.type='email'; emailInput.required=true; emailInput.autocomplete='email';
+  const emailLabel=node('label','Email '); emailLabel.append(emailInput);
+  const passInput=node('input'); passInput.type='password'; passInput.required=true; passInput.minLength=8; passInput.maxLength=128;
+  const passLabel=node('label','Password '); passLabel.append(passInput);
+  const submitBtn=node('button','Sign in'); submitBtn.type='submit';
+  const feedback=node('p','','muted'); feedback.setAttribute('role','status');
+  function setMode(next) {
+    mode=next;
+    const isSignup=mode==='signup';
+    loginTab.setAttribute('aria-pressed',String(!isSignup));
+    signupTab.setAttribute('aria-pressed',String(isSignup));
+    nameLabel.hidden=!isSignup; nameInput.required=isSignup;
+    passInput.autocomplete=isSignup?'new-password':'current-password';
+    submitBtn.textContent=isSignup?'Create account':'Sign in';
+    feedback.textContent='';
+  }
+  setMode('login');
+  form.append(nameLabel,emailLabel,passLabel,submitBtn);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    submitBtn.disabled=true;
+    feedback.textContent=mode==='signup'?'Creating account…':'Signing in…';
+    try {
+      const endpoint=mode==='signup'?'/api/auth/signup':'/api/auth/login';
+      const payload=mode==='signup'
+        ? {name:nameInput.value,email:emailInput.value,password:passInput.value}
+        : {email:emailInput.value,password:passInput.value};
+      const res=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok) { feedback.textContent=data.error||'Authentication failed.'; return; }
+      setToken(data.token); currentUser=data.user; passInput.value=''; updateNavAuth(); showAccount();
+    } catch { feedback.textContent='Authentication service unavailable.'; }
+    finally { submitBtn.disabled=false; }
+  };
+  card.append(node('h2','Fan account'),tabs,form,feedback);
+  c.append(card);
+}
+async function showAdmin() {
+  selected='admin'; $('tabs').hidden=true; $('title').textContent='Admin';
+  const c=$('content'); c.replaceChildren();
+  if(!currentUser || currentUser.role!=='admin') {
+    $('status').textContent='Admin authorization required.';
+    const card=node('section',null,'card');
+    card.append(node('h2','Access restricted'),node('p','Verified admin authorization is required to view this page.','muted'));
+    c.append(card);
+    return;
+  }
+  $('status').textContent='Managing registered accounts';
+  const card=node('section',null,'card');
+  const feedback=node('p','Loading users…','muted'); feedback.setAttribute('role','status');
+  card.append(node('h2','User accounts'),feedback);
+  c.append(card);
+  try {
+    const res=await fetch('/api/admin/users',{headers:authHeaders()});
+    if(res.status===401) { setToken(null); currentUser=null; updateNavAuth(); return showAdmin(); }
+    if(!res.ok) throw Error();
+    const {users}=await res.json();
+    feedback.textContent=users.length+' accounts';
+    const list=node('ul',null,'rank-list');
+    for(const u of users) {
+      const li=node('li');
+      li.append(node('span',u.name+' ('+u.email+') · '+u.role+' · '+u.status,'rank-name'));
+      if(u.id!==currentUser.id) {
+        const nextStatus=u.status==='active'?'disabled':'active';
+        const toggle=button(u.status==='active'?'Disable':'Enable',async()=>{
+          toggle.disabled=true;
+          try {
+            const patch=await fetch('/api/admin/users/'+encodeURIComponent(u.id),{
+              method:'PATCH',
+              headers:authHeaders({'content-type':'application/json'}),
+              body:JSON.stringify({status:nextStatus})
+            });
+            if(patch.ok) showAdmin();
+          } finally { toggle.disabled=false; }
+        });
+        li.append(toggle);
+      }
+      list.append(li);
+    }
+    card.append(list);
+  } catch { feedback.textContent='Unable to load user accounts.'; }
+}
+restoreSession();
 route(); load(); setInterval(load,15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden) load();});
 setInterval(()=>{

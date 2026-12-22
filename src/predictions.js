@@ -4,6 +4,7 @@ import { predictionPoints } from './cricket.js';
 export function openPredictions(path) {
   const db = new DatabaseSync(path);
   db.exec(`
+    PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS fan_predictions (
       subject TEXT NOT NULL, fixture_id TEXT NOT NULL, kind TEXT NOT NULL,
       innings INTEGER NOT NULL, value TEXT NOT NULL, deadline TEXT NOT NULL,
@@ -21,14 +22,22 @@ export function openPredictions(path) {
   if (!db.prepare('PRAGMA table_info(over_predictions)').all().some(c=>c.name==='created_seq')) {
     db.exec('ALTER TABLE over_predictions ADD COLUMN created_seq INTEGER NOT NULL DEFAULT 0');
   }
-  const insert = db.prepare('INSERT INTO fan_predictions VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)');
+  if (!db.prepare('PRAGMA table_info(over_predictions)').all().some(c=>c.name==='user_id')) {
+    db.exec('ALTER TABLE over_predictions ADD COLUMN user_id TEXT');
+  }
+  if (!db.prepare('PRAGMA table_info(fan_predictions)').all().some(c=>c.name==='user_id')) {
+    db.exec('ALTER TABLE fan_predictions ADD COLUMN user_id TEXT');
+  }
+  const insert = db.prepare(
+    'INSERT INTO fan_predictions (subject, fixture_id, kind, innings, value, deadline, created_at, settled_at, points, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)'
+  );
   const history = db.prepare('SELECT * FROM fan_predictions WHERE subject = ? ORDER BY created_at DESC');
   const pending = db.prepare('SELECT DISTINCT fixture_id FROM fan_predictions WHERE settled_at IS NULL');
   const rows = db.prepare('SELECT * FROM fan_predictions WHERE fixture_id = ? AND settled_at IS NULL');
   const settle = db.prepare('UPDATE fan_predictions SET points = ?, settled_at = ? WHERE subject = ? AND fixture_id = ? AND kind = ? AND innings = ? AND settled_at IS NULL');
   return {
     // The caller supplies the account subject and current persisted match state.
-    createOver(subject, match, {innings, over, bucket}) {
+    createOver(subject, match, {innings, over, bucket}, { userId = null } = {}) {
       if (typeof subject !== 'string' || !subject.trim() || !match?.score ||
           !Number.isSafeInteger(match.seq) || !Number.isInteger(innings) || innings < 1 || innings > 2 ||
           !Number.isInteger(over) || over < 0 || over >= 20 ||
@@ -38,16 +47,16 @@ export function openPredictions(path) {
           (over === currentOver && match.score.legalBalls % 6 !== 0) ||
           (over === currentOver && match.overRuns > 0)) throw new Error('Over locked');
       db.prepare(`INSERT INTO over_predictions
-        (subject, match_id, innings, over_number, bucket, created_seq) VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(subject, match.id, innings, over, bucket, match.seq);
+        (subject, match_id, innings, over_number, bucket, created_seq, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(subject, match.id, innings, over, bucket, match.seq, userId);
     },
-    submitDemoOver(subject, prediction) {
+    submitDemoOver(subject, prediction, options = {}) {
       // Read the current state and insert under the same SQLite write transaction.
       db.exec('BEGIN IMMEDIATE');
       try {
         const row = db.prepare('SELECT state FROM match_state WHERE id = ?').get('demo');
         if (!row) throw new Error('Match unavailable');
-        this.createOver(subject, JSON.parse(row.state), prediction);
+        this.createOver(subject, JSON.parse(row.state), prediction, options);
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
     },
@@ -92,7 +101,7 @@ export function openPredictions(path) {
         buckets:['0-5','6-10','11+'], rows };
     },
     // Caller supplies the verified account subject and provider fixture.
-    create(subject, fixture, prediction, now = new Date()) {
+    create(subject, fixture, prediction, now = new Date(), { userId = null } = {}) {
       const { kind, value, innings = 0 } = prediction;
       const deadline = Date.parse(fixture.startsAt);
       if (!subject || !Number.isFinite(deadline) || fixture.status !== 'upcoming' || now.getTime() >= deadline) throw new Error('Predictions are closed');
@@ -101,7 +110,7 @@ export function openPredictions(path) {
       } else if (kind === 'innings') {
         if (!Number.isInteger(innings) || innings < 1 || innings > 4 || !Number.isInteger(value) || value < 0 || value > 2000) throw new Error('Invalid innings prediction');
       } else throw new Error('Invalid prediction kind');
-      insert.run(subject, fixture.id, kind, innings, String(value), new Date(deadline).toISOString(), now.toISOString());
+      insert.run(subject, fixture.id, kind, innings, String(value), new Date(deadline).toISOString(), now.toISOString(), userId);
     },
     history(subject) { return history.all(subject); },
     pendingFixtures() { return pending.all().map(r => r.fixture_id); },
@@ -130,18 +139,40 @@ export function openPredictions(path) {
       if (period === 'weekly') start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7);
       else if (period !== 'daily' && period !== 'overall') throw new Error('Invalid period');
       const since = period === 'overall' ? '' : start.toISOString();
-      return db.prepare(`SELECT subject, SUM(points) AS points, COUNT(*) AS evaluated,
-        SUM(CASE WHEN points = 10 THEN 1 ELSE 0 END) AS correct
-        FROM (
-          SELECT subject, points, settled_at FROM fan_predictions
-          UNION ALL SELECT subject, points, settled_at FROM over_predictions
-        ) WHERE points IS NOT NULL AND settled_at IS NOT NULL AND settled_at >= ?
-        GROUP BY subject ORDER BY points DESC, correct DESC, subject ASC`).all(since)
+      const hasUsersTable = Boolean(
+        db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()
+      );
+      const query = hasUsersTable
+        ? `SELECT t.subject, MAX(u.name) AS display_name, SUM(t.points) AS points, COUNT(*) AS evaluated,
+             SUM(CASE WHEN t.points = 10 THEN 1 ELSE 0 END) AS correct
+           FROM (
+             SELECT subject, user_id, points, settled_at FROM fan_predictions
+             UNION ALL SELECT subject, user_id, points, settled_at FROM over_predictions
+           ) t
+           LEFT JOIN users u ON u.id = t.user_id
+           WHERE t.points IS NOT NULL AND t.settled_at IS NOT NULL AND t.settled_at >= ?
+           GROUP BY t.subject ORDER BY points DESC, correct DESC, t.subject ASC`
+        : `SELECT subject, NULL AS display_name, SUM(points) AS points, COUNT(*) AS evaluated,
+             SUM(CASE WHEN points = 10 THEN 1 ELSE 0 END) AS correct
+           FROM (
+             SELECT subject, points, settled_at FROM fan_predictions
+             UNION ALL SELECT subject, points, settled_at FROM over_predictions
+           ) WHERE points IS NOT NULL AND settled_at IS NOT NULL AND settled_at >= ?
+           GROUP BY subject ORDER BY points DESC, correct DESC, subject ASC`;
+      return db.prepare(query).all(since)
         .map((row, i, rows) => {
           const previous=rows[i-1];
           const rank=previous && previous.points===row.points && previous.correct===row.correct
             ? previous.rank : i+1;
-          const result={...row, rank, accuracy:row.correct / row.evaluated};
+          const result={
+            subject: row.subject,
+            displayName: row.display_name || row.subject,
+            points: row.points,
+            evaluated: row.evaluated,
+            correct: row.correct,
+            rank,
+            accuracy: row.correct / row.evaluated
+          };
           rows[i]=result;
           return result;
         });

@@ -1,12 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readConfig } from '../src/config.js';
+import { readAuthConfig, readConfig } from '../src/config.js';
 
 test('configuration defaults and startup errors are explicit', () => {
   assert.deepEqual(readConfig({}),{port:3000,databasePath:'krikbuzz.sqlite'});
   assert.throws(()=>readConfig({PORT:'bad'}),/PORT must/);
   assert.throws(()=>readConfig({DATABASE_PATH:''}),/DATABASE_PATH must/);
   assert.throws(()=>readConfig({NEWS_RSS_URL:'https://example.org/rss'}),/configured together/);
+  assert.deepEqual(readAuthConfig({}), {
+    isProduction: false,
+    sessionSecret: '',
+    sessionTtlMs: 168 * 3600 * 1000,
+    authRateLimitMax: 10,
+    authRateLimitWindowMs: 60000
+  });
+  assert.throws(() => readAuthConfig({ AUTH_SESSION_SECRET: 'short' }), /at least 16/);
+  assert.throws(() => readAuthConfig({ AUTH_SESSION_SECRET: '                ' }), /at least 16/);
+  assert.throws(() => readAuthConfig({ AUTH_SESSION_SECRET: '   too-short   ' }), /at least 16/);
+  assert.throws(() => readAuthConfig({ NODE_ENV: 'production' }), /required in production/);
+  assert.throws(() => readAuthConfig({ NODE_ENV: 'production', AUTH_SESSION_SECRET: '                ' }), /at least 16/);
+  assert.equal(
+    readAuthConfig({ NODE_ENV: 'production', AUTH_SESSION_SECRET: 'prod-secret-0123456789' }).isProduction,
+    true
+  );
+  assert.throws(() => readAuthConfig({ SESSION_TTL_HOURS: '0' }), /SESSION_TTL_HOURS/);
+  assert.throws(() => readAuthConfig({ SESSION_TTL_HOURS: '8761' }), /SESSION_TTL_HOURS/);
+  assert.throws(() => readAuthConfig({ AUTH_RATE_LIMIT_MAX: '0' }), /AUTH_RATE_LIMIT_MAX/);
+  assert.throws(() => readAuthConfig({ AUTH_RATE_LIMIT_WINDOW_MS: '500' }), /AUTH_RATE_LIMIT_WINDOW_MS/);
 });
 
 test('closing live service ends subscribers', async () => {

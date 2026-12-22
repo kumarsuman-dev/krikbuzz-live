@@ -14,8 +14,16 @@ section{background:linear-gradient(135deg,#12223a,#0e1c30);border:1px solid var(
 .demo-feed{grid-column:1;grid-row:3 / span 2}.demo-predictions{grid-column:2;grid-row:3;background:linear-gradient(130deg,#291775,#171a43);border-color:#5745aa}.demo-chat{grid-column:2;grid-row:4}
 .label{color:var(--muted);font-size:.9rem}.score{font-size:clamp(3rem,7vw,5rem);font-weight:800;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.live{color:#fff;background:#df293c;border-radius:99px;padding:5px 12px;font-weight:700}
 li{padding:12px 0;border-bottom:1px solid var(--line);list-style:none}ul{padding:0;margin:0}.demo-feed ul,.demo-chat ul{border-left:2px solid #279fff;padding-left:16px}
-button{background:#187bc5;color:#fff;border:1px solid #438fce;border-radius:8px;padding:10px 16px;font:inherit}.demo-footer{grid-column:1/-1}
-button,.demo-footer a{min-height:44px}.demo-footer a{display:inline-flex;align-items:center;padding:0 4px}
+button{background:#187bc5;color:#fff;border:1px solid #438fce;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}button:disabled{opacity:.6;cursor:not-allowed}.demo-footer{grid-column:1/-1}
+button,.demo-footer a,input,select{min-height:44px}.demo-footer a{display:inline-flex;align-items:center;padding:0 4px}
+input,select{padding:10px 12px;border:1px solid #395679;border-radius:8px;background:#0b192c;color:#eef5ff;font:inherit;max-width:100%}
+input:focus-visible,select:focus-visible{outline:3px solid #65c2ff;outline-offset:3px}
+.demo-account{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.auth-form,.inline-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+.auth-form label,.inline-form label{display:grid;gap:4px;font-size:.85rem;color:var(--muted)}
+.auth-tabs{display:flex;gap:8px;margin-bottom:10px}.auth-tabs button[aria-pressed=true]{background:#224c78;border-color:#65c2ff}
+.role-badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#193659;border:1px solid #3b6694;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;margin-left:8px}
+.form-error{color:#ff9aa6;font-size:.9rem}.form-ok{color:#8ce99a;font-size:.9rem}[hidden]{display:none!important}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip{position:absolute;top:-100px;left:10px;background:#65bfff;color:#071321;padding:10px;z-index:2}.skip:focus{top:8px}
 li,p{overflow-wrap:anywhere}
@@ -26,15 +34,49 @@ li,p{overflow-wrap:anywhere}
 </head>
 <body><a class="skip" href="#demo-main">Skip to content</a><main id="demo-main" tabindex="-1">
 <header><h1>Krikbuzz Live · Simulated demo</h1><span id="status" class="label" role="status">Connecting</span></header>
+<section class="demo-account" aria-label="Account">
+  <div id="account-summary" class="label">Sign in to submit over predictions and chat messages.</div>
+  <div id="account-signed-in" hidden>
+    <strong id="account-name"></strong><span id="account-role" class="role-badge"></span>
+    <button id="logout-btn" type="button">Sign out</button>
+  </div>
+  <div id="account-signed-out">
+    <div class="auth-tabs">
+      <button id="mode-login" type="button" aria-pressed="true">Sign in</button>
+      <button id="mode-signup" type="button" aria-pressed="false">Create account</button>
+    </div>
+    <form id="auth-form" class="auth-form">
+      <label id="auth-name-wrap" hidden>Name <input id="auth-name" type="text" autocomplete="name" minlength="2" maxlength="80"></label>
+      <label>Email <input id="auth-email" type="email" autocomplete="email" required></label>
+      <label>Password <input id="auth-password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
+      <button id="auth-submit" type="submit">Sign in</button>
+    </form>
+    <p id="auth-feedback" class="label" role="status"></p>
+  </div>
+</section>
 <section class="demo-score" aria-label="Live scoreboard"><div class="label">Simulated T20 · Innings <span id="innings">—</span></div><div class="score" id="score">—</div><div id="details" class="label">Loading score</div></section>
 <div id="score-announcement" class="sr-only" role="status" aria-atomic="true"></div>
 <section class="demo-feed"><h2>Ball by ball</h2><ul id="feed"><li>Loading deliveries</li></ul><button id="retry" hidden>Retry</button>
 <h2>Saved commentary</h2><ul id="saved-commentary"><li>Loading commentary…</li></ul></section>
 <section class="demo-predictions" aria-labelledby="prediction-title"><h2 id="prediction-title">Over predictions</h2>
 <p class="label">Simulated match · Buckets are 0–5, 6–10 and 11+ runs. Correct picks earn 10 points, adjacent picks earn 3.</p>
-<p id="prediction-status" role="status">Loading prediction overview…</p><ul id="prediction-rows"></ul>
-<p class="label">Read-only overview. Personal submissions and earned points require connected user accounts.</p></section>
-<section class="demo-chat"><h2>Fan chat</h2><p class="label">Read-only until account posting is available.</p>
+<p id="prediction-status" role="status">Loading prediction overview…</p>
+<form id="prediction-form" class="inline-form" hidden>
+  <label>Innings <select id="pred-innings"><option value="1">1</option><option value="2">2</option></select></label>
+  <label>Over <select id="pred-over"></select></label>
+  <label>Runs bucket <select id="pred-bucket"><option value="0-5">0–5</option><option value="6-10">6–10</option><option value="11+">11+</option></select></label>
+  <button id="pred-submit" type="submit">Submit prediction</button>
+</form>
+<p id="pred-feedback" class="label" role="status"></p>
+<ul id="prediction-rows"></ul>
+<div id="my-predictions-wrap" hidden><h3>My predictions</h3><ul id="my-predictions"></ul></div>
+<p id="prediction-guest-hint" class="label">Sign in above to submit personal over predictions and track points.</p></section>
+<section class="demo-chat"><h2>Fan chat</h2><p id="chat-hint" class="label">Sign in above to post in fan chat.</p>
+<form id="chat-form" class="inline-form" hidden>
+  <label>Message <input id="chat-input" type="text" maxlength="500" placeholder="Share your match reaction…" required></label>
+  <button id="chat-submit" type="submit">Send</button>
+</form>
+<p id="chat-feedback" class="label" role="status"></p>
 <p id="chat-status" class="label" role="status">Loading chat history…</p><ul id="chat"><li>Loading messages</li></ul></section>
 <p class="demo-footer"><a href="/#leaderboard">View leaderboard</a> · <a href="/">Cricket centre</a></p>
 <script type="module">
@@ -49,6 +91,243 @@ const chatMessages = new Map();
 let chatConfirmed = 0, chatLastSeen = 0;
 let chatLoading=false, lastPredictionData='', lastCommentaryData='';
 let lastAnnounced='', pendingAnnouncement='', announceTimer, lastAnnounceTime=0;
+// Session token is mirrored in sessionStorage (cleared on logout/401); never stored in localStorage.
+const SESSION_KEY = 'krikbuzz_session_token';
+let authToken = null;
+let currentUser = null;
+let authMode = 'login';
+
+for (let i = 0; i < 20; i++) {
+  const opt = document.createElement('option');
+  opt.value = String(i);
+  opt.textContent = 'Over ' + (i + 1);
+  el('pred-over').append(opt);
+}
+
+function setToken(token) {
+  authToken = token || null;
+  try {
+    if (authToken) sessionStorage.setItem(SESSION_KEY, authToken);
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch { /* sessionStorage unavailable */ }
+}
+
+function authHeaders(extra = {}) {
+  const headers = { ...extra };
+  if (authToken) headers.authorization = 'Bearer ' + authToken;
+  return headers;
+}
+
+function renderAuthState() {
+  const signedIn = Boolean(currentUser);
+  el('account-signed-in').hidden = !signedIn;
+  el('account-signed-out').hidden = signedIn;
+  el('prediction-form').hidden = !signedIn;
+  el('my-predictions-wrap').hidden = !signedIn;
+  el('prediction-guest-hint').hidden = signedIn;
+  el('chat-form').hidden = !signedIn;
+  el('chat-hint').textContent = signedIn
+    ? 'Posting as ' + currentUser.name
+    : 'Sign in above to post in fan chat.';
+  if (signedIn) {
+    el('account-summary').textContent = 'Signed in';
+    el('account-name').textContent = currentUser.name;
+    el('account-role').textContent = currentUser.role;
+    loadMyPredictions();
+  } else {
+    el('account-summary').textContent = 'Sign in to submit over predictions and chat messages.';
+    el('my-predictions').replaceChildren();
+    el('pred-feedback').textContent = '';
+    el('chat-feedback').textContent = '';
+  }
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isSignup = mode === 'signup';
+  el('mode-login').setAttribute('aria-pressed', String(!isSignup));
+  el('mode-signup').setAttribute('aria-pressed', String(isSignup));
+  el('auth-name-wrap').hidden = !isSignup;
+  el('auth-name').required = isSignup;
+  el('auth-password').autocomplete = isSignup ? 'new-password' : 'current-password';
+  el('auth-submit').textContent = isSignup ? 'Create account' : 'Sign in';
+  el('auth-feedback').textContent = '';
+}
+
+el('mode-login').addEventListener('click', () => setAuthMode('login'));
+el('mode-signup').addEventListener('click', () => setAuthMode('signup'));
+
+async function restoreSession() {
+  let saved = null;
+  try { saved = sessionStorage.getItem(SESSION_KEY); } catch {}
+  if (!saved) { renderAuthState(); return; }
+  authToken = saved;
+  try {
+    const res = await fetch('/api/auth/me', { headers: authHeaders() });
+    if (!res.ok) {
+      setToken(null);
+      currentUser = null;
+    } else {
+      currentUser = (await res.json()).user;
+    }
+  } catch {
+    currentUser = null;
+  }
+  renderAuthState();
+}
+
+el('auth-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = el('auth-submit');
+  const feedback = el('auth-feedback');
+  btn.disabled = true;
+  feedback.className = 'label';
+  feedback.textContent = authMode === 'signup' ? 'Creating account…' : 'Signing in…';
+  try {
+    const endpoint = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+    const payload = authMode === 'signup'
+      ? { name: el('auth-name').value, email: el('auth-email').value, password: el('auth-password').value }
+      : { email: el('auth-email').value, password: el('auth-password').value };
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      feedback.className = 'form-error';
+      feedback.textContent = data.error || 'Authentication failed.';
+      return;
+    }
+    setToken(data.token);
+    currentUser = data.user;
+    el('auth-password').value = '';
+    feedback.textContent = '';
+    renderAuthState();
+  } catch {
+    feedback.className = 'form-error';
+    feedback.textContent = 'Authentication unavailable. Try again.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+el('logout-btn').addEventListener('click', async () => {
+  try {
+    if (authToken) {
+      await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() });
+    }
+  } catch {}
+  setToken(null);
+  currentUser = null;
+  renderAuthState();
+});
+
+async function loadMyPredictions() {
+  if (!currentUser || !authToken) return;
+  try {
+    const res = await fetch('/api/predictions/me', { headers: authHeaders() });
+    if (res.status === 401) { setToken(null); currentUser = null; renderAuthState(); return; }
+    if (!res.ok) return;
+    const data = await res.json();
+    const list = el('my-predictions');
+    list.replaceChildren();
+    if (!data.overPredictions.length) {
+      const empty = document.createElement('li');
+      empty.textContent = 'No personal predictions yet.';
+      list.append(empty);
+      return;
+    }
+    for (const row of data.overPredictions) {
+      const li = document.createElement('li');
+      const outcome = row.points != null ? row.points + ' pts' : (row.settled_at ? 'Voided' : 'Pending');
+      li.textContent = 'Innings ' + row.innings + ' · Over ' + (row.over_number + 1) + ' · ' + row.bucket + ' · ' + outcome;
+      list.append(li);
+    }
+  } catch {}
+}
+
+el('prediction-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = el('pred-submit');
+  const feedback = el('pred-feedback');
+  btn.disabled = true;
+  feedback.className = 'label';
+  feedback.textContent = 'Submitting prediction…';
+  try {
+    const res = await fetch('/api/matches/demo/predictions', {
+      method: 'POST',
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({
+        innings: Number(el('pred-innings').value),
+        over: Number(el('pred-over').value),
+        bucket: el('pred-bucket').value
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      setToken(null); currentUser = null; renderAuthState();
+      el('auth-feedback').className = 'form-error';
+      el('auth-feedback').textContent = 'Session expired. Please sign in again.';
+      return;
+    }
+    if (!res.ok) {
+      feedback.className = 'form-error';
+      feedback.textContent = data.error || 'Could not submit prediction.';
+      return;
+    }
+    feedback.className = 'form-ok';
+    feedback.textContent = 'Prediction saved for Over ' + (Number(el('pred-over').value) + 1) + ' (' + el('pred-bucket').value + ').';
+    lastPredictionData = '';
+    await Promise.all([loadPredictions(), loadMyPredictions()]);
+  } catch {
+    feedback.className = 'form-error';
+    feedback.textContent = 'Prediction service unavailable.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+el('chat-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const input = el('chat-input');
+  const btn = el('chat-submit');
+  const feedback = el('chat-feedback');
+  const text = input.value.trim();
+  if (!text) return;
+  btn.disabled = true;
+  feedback.className = 'label';
+  feedback.textContent = 'Sending…';
+  try {
+    const submissionKey = (crypto?.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random());
+    const res = await fetch('/api/matches/demo/chat', {
+      method: 'POST',
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ text, submissionKey })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      setToken(null); currentUser = null; renderAuthState();
+      el('auth-feedback').className = 'form-error';
+      el('auth-feedback').textContent = 'Session expired. Please sign in again.';
+      return;
+    }
+    if (!res.ok) {
+      feedback.className = 'form-error';
+      feedback.textContent = data.error || 'Message could not be sent.';
+      return;
+    }
+    input.value = '';
+    feedback.className = 'form-ok';
+    feedback.textContent = 'Message sent.';
+    if (data.message) addChat(data.message);
+  } catch {
+    feedback.className = 'form-error';
+    feedback.textContent = 'Chat service unavailable.';
+  } finally {
+    btn.disabled = false;
+  }
+});
 function announceScore() {
   if(document.hidden) return;
   pendingAnnouncement='Innings '+el('innings').textContent+', '+el('score').textContent+
@@ -77,6 +356,11 @@ async function loadPredictions() {
     el('prediction-status').textContent='Innings '+data.innings+' · Over '+(data.currentOver+1)+
       (data.currentLocked?' · Current over locked':' · Current over open')+
       (data.nextOver==null?' · Final scheduled over':' · Next over '+(data.nextOver+1));
+    if (document.activeElement !== el('pred-innings')) el('pred-innings').value = String(data.innings);
+    if (document.activeElement !== el('pred-over')) {
+      const targetOver = data.currentLocked && data.nextOver != null ? data.nextOver : data.currentOver;
+      el('pred-over').value = String(targetOver);
+    }
     const rows=el('prediction-rows'); rows.replaceChildren();
     if(!data.rows.length) rows.textContent='No predictions recorded yet.';
     for(const row of data.rows) {
@@ -201,9 +485,10 @@ function connect() {
   };
   socket.onerror = () => socket.close();
 }
+restoreSession();
 refresh().then(connect);
 loadPredictions();
-setInterval(loadPredictions,15000);
+setInterval(() => { loadPredictions(); if (currentUser) loadMyPredictions(); }, 15000);
 async function loadCommentary() {
   if(document.hidden) return;
   const list=el('saved-commentary');
