@@ -12,7 +12,9 @@ test('configuration defaults and startup errors are explicit', () => {
     sessionSecret: '',
     sessionTtlMs: 168 * 3600 * 1000,
     authRateLimitMax: 10,
-    authRateLimitWindowMs: 60000
+    authRateLimitWindowMs: 60000,
+    askRateLimitMax: 20,
+    askRateLimitWindowMs: 60000
   });
   assert.throws(() => readAuthConfig({ AUTH_SESSION_SECRET: 'short' }), /at least 16/);
   assert.throws(() => readAuthConfig({ AUTH_SESSION_SECRET: '                ' }), /at least 16/);
@@ -27,6 +29,9 @@ test('configuration defaults and startup errors are explicit', () => {
   assert.throws(() => readAuthConfig({ SESSION_TTL_HOURS: '8761' }), /SESSION_TTL_HOURS/);
   assert.throws(() => readAuthConfig({ AUTH_RATE_LIMIT_MAX: '0' }), /AUTH_RATE_LIMIT_MAX/);
   assert.throws(() => readAuthConfig({ AUTH_RATE_LIMIT_WINDOW_MS: '500' }), /AUTH_RATE_LIMIT_WINDOW_MS/);
+  assert.throws(() => readAuthConfig({ ASK_RATE_LIMIT_MAX: '0' }), /ASK_RATE_LIMIT_MAX/);
+  assert.throws(() => readAuthConfig({ ASK_RATE_LIMIT_WINDOW_MS: '500' }), /ASK_RATE_LIMIT_WINDOW_MS/);
+  assert.deepEqual(readAuthConfig({ ASK_RATE_LIMIT_MAX: '3', ASK_RATE_LIMIT_WINDOW_MS: '5000' }).askRateLimitMax, 3);
 });
 
 test('closing live service ends subscribers', async () => {

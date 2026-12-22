@@ -35,11 +35,21 @@ export function readAuthConfig(env = process.env) {
   if (!Number.isInteger(authRateLimitWindowMs) || authRateLimitWindowMs < 1000 || authRateLimitWindowMs > 3600000) {
     throw new Error('AUTH_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000');
   }
+  const askRateLimitMax = Number(env.ASK_RATE_LIMIT_MAX ?? 20);
+  if (!Number.isInteger(askRateLimitMax) || askRateLimitMax < 1 || askRateLimitMax > 1000) {
+    throw new Error('ASK_RATE_LIMIT_MAX must be an integer between 1 and 1000');
+  }
+  const askRateLimitWindowMs = Number(env.ASK_RATE_LIMIT_WINDOW_MS ?? 60000);
+  if (!Number.isInteger(askRateLimitWindowMs) || askRateLimitWindowMs < 1000 || askRateLimitWindowMs > 3600000) {
+    throw new Error('ASK_RATE_LIMIT_WINDOW_MS must be an integer between 1000 and 3600000');
+  }
   return {
     isProduction,
     sessionSecret,
     sessionTtlMs: sessionTtlHours * 3600 * 1000,
     authRateLimitMax,
-    authRateLimitWindowMs
+    authRateLimitWindowMs,
+    askRateLimitMax,
+    askRateLimitWindowMs
   };
 }

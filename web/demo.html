@@ -283,7 +283,9 @@ el('ask-form').addEventListener('submit', async e => {
     }
     answer.className = 'form-ok';
     answer.textContent = data.answer || 'The available match data cannot answer that question.';
-    snapshot.textContent = 'Answer snapshot · received at ' + new Date().toLocaleTimeString();
+    const source = data.source === 'ai-generated' ? 'AI-generated answer' : 'Stored-data answer';
+    const captured = data.snapshotAt ? new Date(data.snapshotAt).toLocaleTimeString() : 'time unavailable';
+    snapshot.textContent = source + ' · answer snapshot captured at ' + captured;
     snapshot.hidden = false;
   } catch {
     if (request !== askRequest) return;

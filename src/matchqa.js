@@ -76,6 +76,109 @@ export function answerMatchQuestion(match, question) {
   return unavailable;
 }
 
+const SAFE_ANSWER_WORDS = new Set(`a an and are at for has in is of on score the to with who`.split(' '));
+const WORD_RE = /[\p{L}\p{M}]+|\d+(?:\.\d+)?/gu;
+
+function answerTokens(value) {
+  return String(value ?? '').toLowerCase().match(WORD_RE) ?? [];
+}
+
+function emitAskLog(logger, level, event, details = {}) {
+  try {
+    logger?.[level]?.(JSON.stringify({ service: 'ask_match', event, ...details }));
+  } catch {}
+}
+
+// The deterministic answer is the authority for both supported intent and the
+// exact values a generated answer may contain. Constrain the model to that
+// answer's vocabulary plus neutral cricket grammar; reject every new number,
+// name or event-bearing term.
+export function validateGeneratedMatchAnswer(generated, groundedAnswer) {
+  if (typeof generated !== 'string' || !groundedAnswer || generated.length > 400) return null;
+  const answer = generated.trim();
+  if (!answer || /[\r\n]/.test(answer) || answer.split(/[.!?]+/).filter(Boolean).length !== 1) return null;
+  const sourceTokens = answerTokens(groundedAnswer);
+  const outputTokens = answerTokens(answer);
+  const allowed = new Set([...SAFE_ANSWER_WORDS, ...sourceTokens]);
+  if (outputTokens.some(token => !allowed.has(token))) return null;
+  let sourceIndex = 0;
+  for (const token of outputTokens) {
+    if (token === sourceTokens[sourceIndex]) sourceIndex++;
+  }
+  if (sourceIndex !== sourceTokens.length) return null;
+  const sourceNumbers = sourceTokens.filter(token => /^\d/.test(token));
+  const outputNumbers = outputTokens.filter(token => /^\d/.test(token));
+  if (sourceNumbers.length !== outputNumbers.length || sourceNumbers.some((n, i) => n !== outputNumbers[i])) return null;
+  return answer;
+}
+
+export function createMatchAnswerService({
+  apiKey = process.env.OPENAI_API_KEY ?? '',
+  model = process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  fetcher = fetch,
+  timeoutMs = 8000,
+  logger = console
+} = {}) {
+  return {
+    async answer(match, question) {
+      const fallback = answerMatchQuestion(match, question);
+      const useFallback = reason => {
+        emitAskLog(logger, 'info', 'answer_source', { source: 'deterministic_fallback', reason });
+        return fallback;
+      };
+      if (fallback.answer === 'The available match data cannot answer that question.') return useFallback('unsupported_question');
+      if (!apiKey) return useFallback('provider_not_configured');
+      const facts = {
+        innings: (match.innings ?? []).slice(-4),
+        batting: (match.batting ?? []).slice(-30),
+        bowling: (match.bowling ?? []).slice(-30),
+        recentDeliveries: (match.balls ?? []).slice(-60),
+        supportedAnswer: fallback.answer
+      };
+      try {
+        const response = await fetcher('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          signal: AbortSignal.timeout(timeoutMs),
+          headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            response_format: { type: 'json_object' },
+            messages: [
+              { role: 'system', content: 'Answer the question in one short sentence using only the supplied stored match facts. The supportedAnswer is the complete factual answer; preserve every number, name and claim exactly. You may only rephrase using neutral words already in the supportedAnswer or ordinary cricket grammar (the, is, with, at, and, in). Do not add events, predictions, causes, dates, statistics or players. Return JSON {"answer":"..."}.' },
+              { role: 'user', content: JSON.stringify({ question, facts }) }
+            ]
+          })
+        });
+        if (!response.ok) {
+          emitAskLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason: 'http_error', providerStatus: response.status });
+          return useFallback('provider_error');
+        }
+        let payload;
+        try { payload = await response.json(); }
+        catch {
+          emitAskLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason: 'invalid_response' });
+          return useFallback('invalid_response');
+        }
+        const content = payload?.choices?.[0]?.message?.content;
+        let parsed;
+        try { parsed = typeof content === 'string' ? JSON.parse(content) : null; }
+        catch { parsed = null; }
+        const answer = validateGeneratedMatchAnswer(parsed?.answer, fallback.answer);
+        if (!answer) {
+          emitAskLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason: 'invalid_or_ungrounded_response' });
+          return useFallback('invalid_or_ungrounded_response');
+        }
+        emitAskLog(logger, 'info', 'answer_source', { source: 'openai' });
+        return { answer, source: 'ai-generated' };
+      } catch (error) {
+        const reason = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'request_error';
+        emitAskLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason });
+        return useFallback(reason);
+      }
+    }
+  };
+}
+
 export function inningsSummary(match, inningsNumber) {
   const innings = (match.innings ?? []).find(i=>String(i.number)===String(inningsNumber));
   if (!innings || !innings.team || !Number.isFinite(innings.runs)) return { summary:'', highlights: [] };

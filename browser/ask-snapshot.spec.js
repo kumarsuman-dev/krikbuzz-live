@@ -4,14 +4,14 @@ test('Ask Match sends one request and labels the answer while the scoreboard upd
   let requests = 0;
   await page.route('**/api/matches/demo/ask', async route => {
     requests++;
-    await route.fulfill({ json: { answer: 'Recorded score snapshot.' } });
+    await route.fulfill({ json: { answer: 'Recorded score snapshot.', source: 'ai-generated', snapshotAt: '2026-12-22T12:00:00.000Z' } });
   });
   await page.goto('/demo');
   await expect(page.locator('#score')).not.toHaveText('—');
   await page.locator('#ask-input').fill('What is the current score?');
   await page.locator('#ask-submit').click();
   await expect(page.locator('#ask-answer')).toHaveText('Recorded score snapshot.');
-  await expect(page.locator('#ask-snapshot')).toContainText('Answer snapshot');
+  await expect(page.locator('#ask-snapshot')).toContainText('AI-generated answer · answer snapshot captured at');
   const score = await page.locator('#score').textContent();
   await expect(page.locator('#score')).not.toHaveText(score);
   await expect(page.locator('#ask-answer')).toHaveText('Recorded score snapshot.');

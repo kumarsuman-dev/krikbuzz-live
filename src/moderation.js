@@ -1,6 +1,6 @@
 /**
- * Deterministic local blocklist for non-production development fallback or
- * explicit MODERATION_MODE=local deployments.
+ * Deterministic local blocklist for non-production development/test fallback or
+ * explicit MODERATION_MODE=local configuration. Production never accepts local mode.
  * This is NOT AI moderation; by default production requires the OpenAI
  * moderation API and fails closed (HTTP 503) if unavailable.
  */
@@ -54,12 +54,20 @@ export function normalizeModerationText(text) {
 
 /** Error thrown when required production moderation cannot be reached or configured. */
 export class ModerationUnavailableError extends Error {
-  constructor(message = 'Chat moderation service unavailable') {
+  constructor(message = 'Chat moderation service unavailable', details = {}) {
     super(message);
     this.name = 'ModerationUnavailableError';
     this.status = 503;
     this.code = 'MODERATION_UNAVAILABLE';
+    this.reason = details.reason ?? 'provider_unavailable';
+    this.providerStatus = details.providerStatus;
   }
+}
+
+function emitModerationLog(logger, level, event, details = {}) {
+  try {
+    logger?.[level]?.(JSON.stringify({ service: 'chat_moderation', event, ...details }));
+  } catch {}
 }
 
 /** Check text against the deterministic local blocklist (not AI moderation). */
@@ -75,7 +83,7 @@ export function checkLocalBlocklist(text, patterns = DEFAULT_LOCAL_BLOCKLIST) {
 
 /**
  * Create a chat moderation service enforcing environment-specific policies:
- * - MODERATION_MODE=local (explicit opt-in only): deterministic local blocklist (not AI).
+ * - MODERATION_MODE=local (non-production only): deterministic local blocklist (not AI).
  * - Production (default, including missing or invalid MODERATION_MODE): requires OpenAI
  *   moderation; fails closed with HTTP 503 if missing or unreachable.
  * - Development/test (default): uses OpenAI moderation when configured and falls back
@@ -88,7 +96,8 @@ export function createModerationService({
   isProduction = process.env.NODE_ENV === 'production',
   fetcher = fetch,
   timeoutMs = 5000,
-  patterns = DEFAULT_LOCAL_BLOCKLIST
+  patterns = DEFAULT_LOCAL_BLOCKLIST,
+  logger = console
 } = {}) {
   const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
   const explicitLocalMode = typeof mode === 'string' && mode.trim().toLowerCase() === 'local';
@@ -104,13 +113,20 @@ export function createModerationService({
       body: JSON.stringify({ model, input: text })
     });
     if (!response.ok) {
-      throw new ModerationUnavailableError('Chat moderation service unavailable');
+      throw new ModerationUnavailableError('Chat moderation service unavailable', {
+        reason: 'http_error', providerStatus: response.status
+      });
     }
-    const payload = await response.json();
+    let payload;
+    try { payload = await response.json(); }
+    catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
     const result = payload?.results?.[0];
     if (!result || typeof result.flagged !== 'boolean') {
-      throw new ModerationUnavailableError('Chat moderation service unavailable');
+      throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' });
     }
+    emitModerationLog(logger, 'info', 'provider_result', {
+      provider: 'openai', outcome: result.flagged ? 'blocked' : 'allowed'
+    });
     return result.flagged
       ? { allowed: false, source: 'openai', reason: 'Message rejected by moderation' }
       : { allowed: true, source: 'openai' };
@@ -118,26 +134,42 @@ export function createModerationService({
 
   return {
     async check(text) {
-      if (explicitLocalMode) {
+      if (explicitLocalMode && !isProduction) {
         return checkLocalBlocklist(text, patterns);
       }
 
       if (isProduction) {
         if (!cleanKey) {
+          emitModerationLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason: 'missing_api_key' });
           throw new ModerationUnavailableError('Chat moderation service unavailable');
         }
         try {
           return await callOpenAiModeration(text);
         } catch (error) {
-          if (error instanceof ModerationUnavailableError) throw error;
-          throw new ModerationUnavailableError('Chat moderation service unavailable');
+          const reason = error instanceof ModerationUnavailableError
+            ? error.reason
+            : (error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'request_error');
+          const providerStatus = error instanceof ModerationUnavailableError ? error.providerStatus : undefined;
+          emitModerationLog(logger, 'warn', 'provider_failure', {
+            provider: 'openai', reason,
+            ...(Number.isInteger(providerStatus) ? { providerStatus } : {})
+          });
+          throw new ModerationUnavailableError('Chat moderation service unavailable', { reason, providerStatus });
         }
       }
 
       if (cleanKey) {
         try {
           return await callOpenAiModeration(text);
-        } catch {
+        } catch (error) {
+          const reason = error instanceof ModerationUnavailableError
+            ? error.reason
+            : (error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'request_error');
+          const providerStatus = error instanceof ModerationUnavailableError ? error.providerStatus : undefined;
+          emitModerationLog(logger, 'warn', 'provider_failure', {
+            provider: 'openai', reason,
+            ...(Number.isInteger(providerStatus) ? { providerStatus } : {})
+          });
           return checkLocalBlocklist(text, patterns);
         }
       }

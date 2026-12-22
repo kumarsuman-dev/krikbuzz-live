@@ -11,13 +11,13 @@ import { createNewsService } from './news.js';
 import { createRankings } from './rankings.js';
 import { openScoreArchive } from './scorearchive.js';
 import { createCommentaryWorker } from './commentary.js';
-import { answerMatchQuestion } from './matchqa.js';
+import { createMatchAnswerService } from './matchqa.js';
 import { attachBallHub } from './ballhub.js';
 import { openChat } from './chat.js';
 import { readAuthConfig, readConfig } from './config.js';
 import { AuthError, normalizeEmail, openAuth } from './auth.js';
 import { bootstrapAdminFromEnv } from './create-admin.js';
-import { requireAuth, requireRole } from './authmiddleware.js';
+import { authenticate, requireAuth, requireRole } from './authmiddleware.js';
 import { createRateLimiter } from './ratelimit.js';
 import { createModerationService, ModerationUnavailableError } from './moderation.js';
 
@@ -50,7 +50,9 @@ export function createMatchHandler(store, live = createLiveService(), prediction
   const authLimiter = options.authLimiter ?? createRateLimiter({ max: 10, windowMs: 60_000 });
   const loginEmailLimiter = options.loginEmailLimiter ?? createRateLimiter({ max: 10, windowMs: 60_000 });
   const chatLimiter = options.chatLimiter ?? createRateLimiter({ max: 5, windowMs: 10_000 });
+  const askLimiter = options.askLimiter ?? createRateLimiter({ max: 20, windowMs: 60_000 });
   const moderation = options.moderation ?? createModerationService();
+  const matchAnswer = options.matchAnswer ?? createMatchAnswerService();
   const nowFn = options.now ?? (() => new Date());
   return async (req, res) => {
     const respond = (status, body, extraHeaders = {}) => {
@@ -62,6 +64,10 @@ export function createMatchHandler(store, live = createLiveService(), prediction
     };
     // Single-process IP extraction; X-Forwarded-For is intentionally ignored unless proxy trust is added.
     const clientIp = () => req.socket?.remoteAddress || 'unknown';
+    const consumeAskLimit = () => {
+      const identity = auth ? authenticate(req, auth, nowFn()) : null;
+      return askLimiter.consume(identity ? 'user:' + identity.user.id : 'ip:' + clientIp());
+    };
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/') {
@@ -263,8 +269,15 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         if (typeof question !== 'string' || !question.trim() || question.length > 500) {
           return respond(400, { error: 'Question required' });
         }
+        const limit = consumeAskLimit();
+        if (!limit.allowed) {
+          return respond(429, { error: 'Too many Ask Match requests. Try again later.' }, {
+            'retry-after': String(Math.ceil(limit.retryAfterMs / 1000))
+          });
+        }
         if (matchId === 'demo') {
           const demo = store.state('demo');
+          const snapshotAt = nowFn().toISOString();
           const overs = `${Math.floor(demo.score.legalBalls / 6)}.${demo.score.legalBalls % 6}`;
           const runRate = demo.score.legalBalls ? Number((demo.score.runs * 6 / demo.score.legalBalls).toFixed(2)) : 0;
           const batting = Object.entries(demo.batterRuns ?? {}).map(([player, runs]) => ({
@@ -283,12 +296,15 @@ export function createMatchHandler(store, live = createLiveService(), prediction
             }],
             batting,
             bowling: [],
-            balls: []
+            balls: store.balls('demo', Math.max(0, demo.seq - 120))
           };
-          return respond(200, answerMatchQuestion(snapshot, question));
+          return respond(200, { ...(await matchAnswer.answer(snapshot, question)), snapshotAt });
         }
         const snapshot = archive?.snapshot(matchId);
-        return respond(200, snapshot ? answerMatchQuestion(snapshot, question) : { answer: 'The available match data cannot answer that question.' });
+        return respond(200, snapshot ? {
+          ...(await matchAnswer.answer(snapshot, question)),
+          snapshotAt: snapshot.updatedAt || nowFn().toISOString()
+        } : { answer: 'The available match data cannot answer that question.' });
       }
       const questionRoute = /^\/api\/real\/matches\/(\d+)\/ask$/.exec(url.pathname);
       if (req.method === 'POST' && questionRoute) {
@@ -300,8 +316,17 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         let question;
         try { question = JSON.parse(body).question; } catch { return respond(400, { error:'Invalid JSON' }); }
         if (typeof question !== 'string' || !question.trim() || question.length > 500) return respond(400, { error:'Question required' });
+        const limit = consumeAskLimit();
+        if (!limit.allowed) {
+          return respond(429, { error:'Too many Ask Match requests. Try again later.' }, {
+            'retry-after': String(Math.ceil(limit.retryAfterMs / 1000))
+          });
+        }
         const snapshot = archive?.snapshot(questionRoute[1]);
-        return respond(200, snapshot ? answerMatchQuestion(snapshot, question) : { answer:'The available match data cannot answer that question.' });
+        return respond(200, snapshot ? {
+          ...(await matchAnswer.answer(snapshot, question)),
+          snapshotAt: snapshot.updatedAt || nowFn().toISOString()
+        } : { answer:'The available match data cannot answer that question.' });
       }
       if (req.method !== 'GET') return respond(405, { error: 'Method not allowed' });
       if (url.pathname === '/api/matches/demo/commentary' && archive)
@@ -452,6 +477,10 @@ async function startApplication() {
     max: authConfig.authRateLimitMax,
     windowMs: authConfig.authRateLimitWindowMs
   });
+  const askLimiter = createRateLimiter({
+    max: authConfig.askRateLimitMax,
+    windowMs: authConfig.askRateLimitWindowMs
+  });
   const chatLimiter = createRateLimiter({ max: 5, windowMs: 10_000 });
   const moderation = createModerationService({ isProduction: authConfig.isProduction });
   const worker = createCommentaryWorker(archive);
@@ -472,6 +501,7 @@ async function startApplication() {
   const server = createMatchServer(store, live, predictions, archive, chat, auth, {
     authLimiter,
     loginEmailLimiter,
+    askLimiter,
     chatLimiter,
     moderation,
     onSimulateBall: ball => { ballHub?.publish(ball); worker.wake(); }

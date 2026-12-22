@@ -292,17 +292,26 @@ function askPanel(id) {
   input.required=true; input.maxLength=500; input.placeholder='Who is the top scorer?'; label.append(input);
   form.append(label,node('button','Ask')); panel.append(form);
   const answer=node('p','','muted'); answer.setAttribute('role','status'); panel.append(answer);
+  const snapshot=node('p','','muted'); panel.append(snapshot);
+  let askRequest=0;
   form.onsubmit=async e=>{
     e.preventDefault();
+    const request=++askRequest;
     const submit=form.querySelector('button');
     submit.disabled=true; form.setAttribute('aria-busy','true');
+    snapshot.textContent='';
     answer.textContent='Checking stored match data…';
     try {
       const response=await fetch('/api/real/matches/'+id+'/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({question:input.value})});
       if(!response.ok) throw Error();
-      answer.textContent=(await response.json()).answer;
-    } catch { answer.textContent='Question service unavailable. Try again.'; }
-    finally { submit.disabled=false; form.removeAttribute('aria-busy'); }
+      const data=await response.json();
+      if(request!==askRequest)return;
+      answer.textContent=data.answer || 'The available match data cannot answer that question.';
+      const source=data.source==='ai-generated'?'AI-generated answer':'Stored-data answer';
+      const captured=data.snapshotAt?new Date(data.snapshotAt).toLocaleTimeString():'time unavailable';
+      snapshot.textContent=source+' · snapshot captured at '+captured;
+    } catch { if(request===askRequest) answer.textContent='Question service unavailable. Try again.'; }
+    finally { if(request===askRequest){submit.disabled=false;form.removeAttribute('aria-busy');} }
   };
   return panel;
 }

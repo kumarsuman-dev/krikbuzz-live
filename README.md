@@ -10,18 +10,20 @@ A cricket centre with a Sportmonks v2 provider adapter, shared polling, WebSocke
 - **Authentication & Roles (M1):** Email/password signup (`fan` role only), login, logout, current-user profile (`/api/auth/me`), `scrypt` password hashing, opaque `SHA-256`/`HMAC-SHA256` session tokens in SQLite (`users`, `sessions`), sliding-window rate limiting, and admin user management (`/api/admin/users`, local CLI `src/create-admin.js`).
 - **Simulated Match & Live Replay (M2/M3):** SQLite-backed T20 simulator (`/demo`), monotonic ball sequences, WebSocket `/ws` replay via `since`, and automatic reconnect cursor recovery.
 - **Predictions & Leaderboard (M4):** Authenticated demo over predictions (`0-5`, `6-10`, `11+`), one pick per user/innings/over, over locking, `10/3/0` scoring, crash recovery on startup, personal prediction history (`/api/predictions/me`), and UTC daily/weekly/overall leaderboard (`/api/leaderboard`).
-- **Chat & Moderation (M5):** Authenticated match chat (`POST /api/matches/:id/chat`), 5 messages / 10 seconds per-user rate limit, independent `chatSince` WebSocket replay, deterministic local blocklist fallback in development, mocked AI moderation in automated tests, and fail-closed HTTP `503` in production when OpenAI moderation is unavailable.
-- **Deterministic Ask Match & Constrained AI Commentary (M6):** Recorded-data question answering (`POST /api/real/matches/:id/ask`) and short generated commentary validated against recorded delivery facts. Unsupported model output falls back to factual commentary; innings highlights use bounded retries.
+- **Chat & Moderation (M5):** Authenticated match chat (`POST /api/matches/:id/chat`), 5 messages / 10 seconds per-user rate limit, independent `chatSince` WebSocket replay, deterministic local blocklist in development/test, OpenAI moderation in production, HTTP `422` for flagged content, and fail-closed HTTP `503` when production moderation is unavailable. Automated integration tests use mocked OpenAI responses; live moderation is not verified without a credential.
+- **Grounded Ask Match & Constrained AI Commentary (M6):** Supported recorded-data questions (`POST /api/real/matches/:id/ask` and `/api/matches/:id/ask`) can use OpenAI to phrase answers from stored scorecard, batting, bowling, and recent delivery context. The deterministic answer defines the supported facts; generated wording is rejected if it adds or changes numbers, names, or unsupported terms, then a factual answer is returned. Without a key, unsupported questions, or provider/validation failures, Ask Match uses its deterministic stored-data fallback. The UI labels answers as point-in-time snapshots.
+- **Ask Match request limiting:** Both Ask Match POST routes allow 20 requests per 60 seconds by verified user ID when a valid Bearer session is supplied, otherwise by the request socket IP. Excess requests return HTTP `429` and `Retry-After`. Limits are process-local; multi-instance deployments need shared rate-limit state.
 - **Responsive UI & Accessibility (M7):** Navy-blue broadcast UI (`web/index.html` and `web/demo.html`) tested across `1536px`, `1280px`, `768px`, `390px`, and `320px` viewports with keyboard focus preservation and screen-reader live regions.
 
 ### Implemented, Requiring External Credentials / Infrastructure (Not Externally Verified Here)
 - **Sportmonks Cricket v2 Live Feed:** Requires `CRICKET_API_TOKEN` and a paid Sportmonks subscription; tested locally with controlled fixture payloads only.
-- **OpenAI Commentary Generation & Chat Moderation:** Commentary requests use recorded delivery facts, accept only validated generated sentences, and otherwise use factual fallback. Requires `OPENAI_API_KEY`; live OpenAI API calls were not executed here (verified via mocked fetchers and fail-closed tests).
+- **OpenAI Commentary, Ask Match & Chat Moderation:** Commentary and Ask Match use stored match facts and reject unsupported generated output. Production chat moderation uses the OpenAI moderation endpoint and fails closed. These integrations require `OPENAI_API_KEY`; live OpenAI calls were not executed here (verified with mocked fetchers and fallback/fail-closed tests).
 - **Licensed News RSS & World Rankings:** Require `NEWS_RSS_URL` + `NEWS_PUBLISHER` and `RANKINGS_JSON_PATH`.
 
 ### Not Implemented
 - **Multi-instance Redis pub/sub:** WebSocket broadcasting, provider polling, and rate limiting are process-local in a single Node.js process.
-- **Real-provider over-by-over prediction settlement:** `POST /api/matches/:id/predictions` supports the simulated `demo` match only (fixture-level `fan_predictions` exist in `src/predictions.js` for internal/periodic evaluation, without a public HTTP submission UI).
+- **Real-provider over-by-over prediction settlement:** `POST /api/matches/:id/predictions` supports the simulated `demo` match only (fixture-level `fan_predictions` exist in `src/predictions.js` for internal/periodic evaluation, without a public HTTP submission workflow).
+- **WebSocket load evidence:** `node scripts/ws-load-test.js` runs a disposable, loopback-only 50-client demo test with live fan-out, sequence integrity, replay-to-live checks, and local timing. It is not a production or internet-path performance guarantee.
 - **Email verification / password reset / push notifications / offline PWA.**
 
 ---
@@ -70,8 +72,10 @@ cp .env.example .env
 | `SESSION_TTL_HOURS` | Session lifetime in hours (`1–8760`) | `168` (7 days) |
 | `AUTH_RATE_LIMIT_MAX` | Max signup/login attempts per window (`1–1000`) | `10` |
 | `AUTH_RATE_LIMIT_WINDOW_MS` | Auth rate-limit window in ms (`1000–3600000`) | `60000` |
-| `OPENAI_API_KEY` | OpenAI key for chat moderation and constrained commentary generation | **Required in production** for chat posting (`503` if missing); live commentary calls are unverified |
-| `OPENAI_MODEL` | Chat completion model for constrained commentary generation | `gpt-4o-mini` |
+| `ASK_RATE_LIMIT_MAX` | Ask Match requests allowed per user or fallback IP per window (`1–1000`) | `20` |
+| `ASK_RATE_LIMIT_WINDOW_MS` | Ask Match sliding-window duration in ms (`1000–3600000`) | `60000` |
+| `OPENAI_API_KEY` | OpenAI key for chat moderation, constrained commentary, and grounded Ask Match generation | **Required in production** for moderated chat (`503` if missing); live AI calls are unverified |
+| `OPENAI_MODEL` | Chat completion model for constrained commentary and Ask Match | `gpt-4o-mini` |
 | `OPENAI_MODERATION_MODEL` | OpenAI moderation model | `omni-moderation-latest` |
 | `CRICKET_API_TOKEN` | Sportmonks Cricket v2 API token | Unset |
 | `NEWS_RSS_URL` | Licensed cricket RSS feed URL (paired with `NEWS_PUBLISHER`) | Unset |

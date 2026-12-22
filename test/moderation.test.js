@@ -74,15 +74,15 @@ test('local moderation allows normal cricket messages and blocks direct and obfu
   }
 });
 
-test('MODERATION_MODE=local works explicitly in production while missing or invalid modes fail closed', async () => {
-  // Explicit local mode works in production without OPENAI_API_KEY.
+test('local moderation is development-only and production remains AI-only and fail-closed', async () => {
+  // Explicit local mode works for development without OPENAI_API_KEY.
   const localProd = createModerationService({ isProduction: true, mode: 'local', apiKey: '' });
-  assert.deepEqual(await localProd.check('Great shot!'), { allowed: true, source: 'local-blocklist' });
-  assert.equal((await localProd.check('s h i t')).allowed, false);
+  await assert.rejects(() => localProd.check('Great shot!'), err => err instanceof ModerationUnavailableError && err.status === 503);
 
-  // Case-insensitive and trimmed explicit opt-in.
-  const localProdUpper = createModerationService({ isProduction: true, mode: '  LOCAL  ', apiKey: '' });
-  assert.deepEqual(await localProdUpper.check('Nice over!'), { allowed: true, source: 'local-blocklist' });
+  // Case-insensitive and trimmed explicit opt-in remains available outside production.
+  const localDev = createModerationService({ isProduction: false, mode: '  LOCAL  ', apiKey: '' });
+  assert.deepEqual(await localDev.check('Nice over!'), { allowed: true, source: 'local-blocklist' });
+  assert.equal((await localDev.check('s h i t')).allowed, false);
 
   // Missing or invalid MODERATION_MODE values must keep strict production fail-closed (503).
   for (const invalidMode of ['', '   ', 'invalid', 'off', 'none', 'disabled', 'bypass']) {
@@ -106,7 +106,7 @@ test('HTTP chat with MODERATION_MODE=local preserves auth, sender identity, 422 
   const auth = openAuth(dbPath, { sessionSecret: 'local-mod-test-secret-0123456' });
   const server = createMatchServer(store, undefined, null, null, chat, auth, {
     chatLimiter: createRateLimiter({ max: 5, windowMs: 10_000, now: () => nowMs }),
-    moderation: createModerationService({ isProduction: true, mode: 'local', apiKey: '' }),
+    moderation: createModerationService({ isProduction: false, mode: 'local', apiKey: '' }),
     now
   });
   const port = await startServer(server);
@@ -168,4 +168,60 @@ test('HTTP chat with MODERATION_MODE=local preserves auth, sender identity, 422 
     store.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('production OpenAI moderation runs before chat persistence and maps flagged content to HTTP 422', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'krikbuzz-ai-mod-'));
+  const dbPath = join(dir, 'app.sqlite');
+  const store = openStore(dbPath), chat = openChat(dbPath), auth = openAuth(dbPath, { sessionSecret: 'ai-mod-test-secret-0123456789' });
+  const server = createMatchServer(store, undefined, null, null, chat, auth, {
+    moderation: createModerationService({
+      isProduction: true, mode: 'local', apiKey: 'test-key',
+      fetcher: async (_url, init) => ({ ok: true, json: async () => ({ results: [{ flagged: JSON.parse(init.body).input.includes('bad phrase') }] }) })
+    })
+  });
+  const port = await startServer(server), baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const signup = await jsonReq(baseUrl, '/api/auth/signup', { method: 'POST', body: { name: 'Fan', email: 'ai-mod@example.com', password: 'Password123!' } });
+    const clean = await jsonReq(baseUrl, '/api/matches/demo/chat', { method: 'POST', token: signup.body.token, body: { text: 'Good cricket!' } });
+    assert.equal(clean.status, 201);
+    const blocked = await jsonReq(baseUrl, '/api/matches/demo/chat', { method: 'POST', token: signup.body.token, body: { text: 'bad phrase' } });
+    assert.equal(blocked.status, 422);
+    assert.equal(chat.history('demo').length, 1);
+  } finally {
+    await new Promise(resolve => server.close(resolve)); chat.close(); auth.close(); store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('moderation logs provider outcomes and failures without message or credential data', async () => {
+  const entries = [];
+  const logger = { info: line => entries.push(JSON.parse(line)), warn: line => entries.push(JSON.parse(line)) };
+  const key = 'private-test-moderation-key';
+  const service = createModerationService({
+    isProduction: true, apiKey: key, logger,
+    fetcher: async (_url, init) => ({
+      ok: true,
+      json: async () => ({ results: [{ flagged: JSON.parse(init.body).input === 'private message body' }] })
+    })
+  });
+  assert.equal((await service.check('ordinary cricket chat')).allowed, true);
+  assert.equal((await service.check('private message body')).allowed, false);
+
+  const timeout = Object.assign(new Error('private transport detail'), { name: 'TimeoutError' });
+  const failing = createModerationService({ isProduction: true, apiKey: key, logger, fetcher: async () => { throw timeout; } });
+  await assert.rejects(() => failing.check('another private message'), error => error.status === 503);
+  const rejected = createModerationService({ isProduction: true, apiKey: key, logger, fetcher: async () => ({ ok: false, status: 502 }) });
+  await assert.rejects(() => rejected.check('message remains private'), error => error.status === 503);
+  const missing = createModerationService({ isProduction: true, apiKey: '', logger });
+  await assert.rejects(() => missing.check('message content is not logged'), error => error.status === 503);
+
+  const output = JSON.stringify(entries);
+  assert.match(output, /"event":"provider_result"/);
+  assert.match(output, /"outcome":"allowed"/);
+  assert.match(output, /"outcome":"blocked"/);
+  assert.match(output, /"reason":"timeout"/);
+  assert.match(output, /"reason":"http_error","providerStatus":502/);
+  assert.match(output, /"reason":"missing_api_key"/);
+  assert.doesNotMatch(output, /private-test-moderation-key|private message body|ordinary cricket chat|transport detail|message content is not logged/);
 });
