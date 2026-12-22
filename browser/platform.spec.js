@@ -262,6 +262,43 @@ test('a delayed innings refresh cannot overwrite a newer score',async({page})=>{
   await expect(page.locator('#score')).toHaveText('1/0');
 });
 
+test('demo refresh uses newer ball when API snapshot is behind', async ({ page }) => {
+  await page.route('**/api/matches/demo', route => route.fulfill({
+    json: { seq: 1, innings: 1, score: { runs: 4, wickets: 0, overs: '0.1', runRate: 24 } }
+  }));
+  await page.route('**/api/matches/demo/balls?since=*', route => route.fulfill({
+    json: {
+      balls: [
+        { seq: 1, innings: 1, batter: 'A', runs: 4, wicket: false, extras: 0, score: { runs: 4, wickets: 0, overs: '0.1', runRate: 24 } },
+        { seq: 2, innings: 2, batter: 'B', runs: 6, wicket: false, extras: 0, score: { runs: 6, wickets: 0, overs: '0.1', runRate: 36 } }
+      ]
+    }
+  }));
+  await page.routeWebSocket(/\/ws\?/, () => {});
+  await page.goto('/demo');
+  await expect(page.locator('#innings')).toHaveText('2');
+  await expect(page.locator('#score')).toHaveText('6/0');
+});
+
+test('demo replay at an innings boundary shows the next innings before live balls', async ({ page }) => {
+  let socket, socketUrl;
+  await page.route('**/api/matches/demo', route => route.fulfill({
+    json: { seq: 0, innings: 1, score: { runs: 99, wickets: 9, overs: '15.2', runRate: 6.46 } }
+  }));
+  await page.route('**/api/matches/demo/balls?since=*', route => route.fulfill({
+    json: { balls: [{ type: 'ball', seq: 1, innings: 1, batter: 'A', wicket: true,
+      inningsEnded: true, score: { runs: 99, wickets: 10, overs: '15.3', runRate: 6.39 } }] }
+  }));
+  await page.routeWebSocket(/\/ws\?/, ws => { socket = ws; socketUrl = ws.url(); });
+  await page.goto('/demo');
+  await expect(page.locator('#innings')).toHaveText('2');
+  await expect(page.locator('#score')).toHaveText('0/0');
+  await expect.poll(() => socketUrl).toContain('since=1');
+  socket.send(JSON.stringify({ type: 'ball', seq: 2, innings: 2, batter: 'B', runs: 4,
+    score: { runs: 4, wickets: 0, overs: '0.1', runRate: 24 } }));
+  await expect(page.locator('#score')).toHaveText('4/0');
+});
+
 test('real match view resumes its WebSocket cursor after a disconnect',async({page})=>{
   const response=await page.request.get('/api/real/matches/123');
   const {match,seq}=await response.json();

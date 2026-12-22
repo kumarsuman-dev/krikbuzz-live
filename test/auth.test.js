@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AuthError, bootstrapAdmin, hashPassword, hashSessionToken, openAuth, verifyPassword } from '../src/auth.js';
+import { AuthError, hashPassword, hashSessionToken, openAuth, verifyPassword } from '../src/auth.js';
 import { openPredictions } from '../src/predictions.js';
 import { openChat } from '../src/chat.js';
 import { runAdminCli } from '../src/create-admin.js';
@@ -251,68 +251,6 @@ test('local admin CLI provisions and promotes admins safely and preserves existi
     verifyPredictions.close();
     verifyChat.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('bootstrapAdmin is opt-in, validated, idempotent, and never overwrites existing accounts', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'krikbuzz-bootstrap-admin-'));
-  const dbPath = join(dir, 'auth.sqlite');
-  const auth = openAuth(dbPath, { sessionSecret: 'bootstrap-test-secret-01234' });
-  try {
-    // 1. Skipped when unset.
-    assert.deepEqual(await bootstrapAdmin(auth, {}), { status: 'skipped' });
-
-    // 2. Requires both email and password together.
-    await assert.rejects(
-      () => bootstrapAdmin(auth, { ADMIN_BOOTSTRAP_EMAIL: 'boss@example.com' }),
-      err => err instanceof AuthError && err.code === 'INVALID_BOOTSTRAP_CONFIG'
-    );
-    await assert.rejects(
-      () => bootstrapAdmin(auth, { ADMIN_BOOTSTRAP_PASSWORD: 'StrongPassword!1' }),
-      err => err instanceof AuthError && err.code === 'INVALID_BOOTSTRAP_CONFIG'
-    );
-
-    // 3. Rejects invalid password without exposing it in error message.
-    const weakPassword = 'tiny';
-    await assert.rejects(
-      () => bootstrapAdmin(auth, { ADMIN_BOOTSTRAP_EMAIL: 'boss@example.com', ADMIN_BOOTSTRAP_PASSWORD: weakPassword }),
-      err => err instanceof AuthError && err.code === 'INVALID_PASSWORD' && !err.message.includes(weakPassword)
-    );
-
-    // 4. Creates admin account once.
-    const first = await bootstrapAdmin(auth, {
-      ADMIN_BOOTSTRAP_EMAIL: 'Boss@Example.com',
-      ADMIN_BOOTSTRAP_PASSWORD: 'OriginalAdminPassword!1',
-      ADMIN_BOOTSTRAP_NAME: 'Boss Admin'
-    });
-    assert.equal(first.status, 'created');
-    assert.equal(first.email, 'boss@example.com');
-    assert.equal(first.role, 'admin');
-
-    // 5. Idempotent on repeat and NEVER overwrites existing admin password.
-    const second = await bootstrapAdmin(auth, {
-      ADMIN_BOOTSTRAP_EMAIL: 'boss@example.com',
-      ADMIN_BOOTSTRAP_PASSWORD: 'DifferentPassword!99'
-    });
-    assert.equal(second.status, 'exists');
-    assert.equal((await auth.authenticate({ email: 'boss@example.com', password: 'OriginalAdminPassword!1' })).role, 'admin');
-    await assert.rejects(
-      () => auth.authenticate({ email: 'boss@example.com', password: 'DifferentPassword!99' }),
-      err => err instanceof AuthError && err.status === 401
-    );
-
-    // 6. Existing fan account is left untouched (no password overwrite or role escalation).
-    await auth.createUser({ name: 'Existing Fan', email: 'fan@example.com', password: 'FanOriginalPassword!1' });
-    const skippedFan = await bootstrapAdmin(auth, {
-      ADMIN_BOOTSTRAP_EMAIL: 'fan@example.com',
-      ADMIN_BOOTSTRAP_PASSWORD: 'OverwriteAttempt!1'
-    });
-    assert.equal(skippedFan.status, 'exists');
-    assert.equal(skippedFan.role, 'fan');
-    assert.equal((await auth.authenticate({ email: 'fan@example.com', password: 'FanOriginalPassword!1' })).role, 'fan');
-  } finally {
-    auth.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

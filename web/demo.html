@@ -93,6 +93,26 @@ let cursor = 0;
 let busy = false;
 let first = true;
 let waiting = false;
+let displayedSeq = -1;
+
+function displayMatchState(seq, innings, score) {
+  if (seq < displayedSeq) return;
+  displayedSeq = seq;
+  el('innings').textContent = innings;
+  el('score').textContent = score.runs + '/' + score.wickets;
+  el('details').textContent = score.overs + ' overs · RR ' + score.runRate;
+  announceScore();
+}
+
+function displayDeliveryState(ball) {
+  // The persisted match has already advanced when an innings ends.
+  if (ball.inningsEnded) {
+    displayMatchState(ball.seq, ball.innings === 1 ? 2 : 1,
+      { runs: 0, wickets: 0, overs: '0.0', runRate: 0 });
+  } else {
+    displayMatchState(ball.seq, ball.innings, ball.score);
+  }
+}
 let predictionRequest = 0;
 const chatMessages = new Map();
 let chatConfirmed = 0, chatLastSeen = 0;
@@ -580,11 +600,9 @@ async function refresh() {
     if (!matchResponse.ok || !ballsResponse.ok) throw new Error('Unable to load match');
     const match = await matchResponse.json();
     const { balls } = await ballsResponse.json();
-    el('innings').textContent = match.innings;
-    el('score').textContent = match.score.runs + '/' + match.score.wickets;
-    el('details').textContent = match.score.overs + ' overs · RR ' + match.score.runRate;
-    announceScore();
+    displayMatchState(match.seq, match.innings, match.score);
     if (first || waiting) { el('feed').replaceChildren(); first = false; waiting = false; }
+    let latestBall = null;
     for (const ball of balls) {
       if (ball.seq <= cursor) continue;
       const item = document.createElement('li');
@@ -592,7 +610,9 @@ async function refresh() {
         (ball.wicket ? 'Wicket' : ball.extras ? 'Wide' : ball.runs + ' runs');
       el('feed').prepend(item);
       cursor = ball.seq;
+      latestBall = ball;
     }
+    if (latestBall && latestBall.seq > match.seq) displayDeliveryState(latestBall);
     if (!cursor) { el('feed').textContent = 'Waiting for the first delivery'; waiting = true; }
     while (el('feed').children.length > 100) el('feed').lastElementChild.remove();
     el('status').textContent = 'Live';
@@ -621,16 +641,14 @@ function connect() {
       (ball.wicket ? 'Wicket' : ball.extras ? 'Wide' : ball.runs + ' runs');
     el('feed').prepend(item);
     cursor = ball.seq;
-    el('innings').textContent = ball.innings;
-    el('score').textContent = ball.score.runs + '/' + ball.score.wickets;
-    el('details').textContent = ball.score.overs + ' overs · RR ' + ball.score.runRate;
-    announceScore();
+    const isCurrent = ball.seq >= displayedSeq;
+    displayDeliveryState(ball);
     while (el('feed').children.length > 100) el('feed').lastElementChild.remove();
     // Keep prediction window in sync with live deliveries without weakening backend locking.
     const ballCurrentOver = Math.floor(ball.score.legalBalls / 6);
     const ballNextOver = ballCurrentOver + 1 < 20 ? ballCurrentOver + 1 : null;
     const ballLocked = ball.score.legalBalls % 6 !== 0 || (!ball.legal && (ball.extras || 0) > 0);
-    if (!ball.inningsEnded && lastPredictionState &&
+    if (isCurrent && !ball.inningsEnded && lastPredictionState &&
         (lastPredictionState.innings !== ball.innings ||
          lastPredictionState.currentOver !== ballCurrentOver ||
          lastPredictionState.currentLocked !== ballLocked)) {
@@ -647,19 +665,21 @@ function connect() {
       if (currentUser) loadMyPredictions();
     }
     if (ball.inningsEnded) {
+      if (isCurrent && lastPredictionState) {
+        syncPredictionControls({ ...lastPredictionState,
+          innings: ball.innings === 1 ? 2 : 1,
+          currentOver: 0, currentLocked: false, nextOver: 1 });
+      }
+      lastPredictionData = '';
+      loadPredictions();
+      if (currentUser) loadMyPredictions();
       try {
         const response = await fetch('/api/matches/demo');
         if (response.ok) {
           const match = await response.json();
-          // A later delivery may have arrived while this request was in flight.
-          if (match.seq !== cursor) return;
-          el('innings').textContent = match.innings;
-          el('score').textContent = match.score.runs + '/' + match.score.wickets;
-          el('details').textContent = match.score.overs + ' overs · RR ' + match.score.runRate;
-          announceScore();
-          lastPredictionData = '';
-          loadPredictions();
-          if (currentUser) loadMyPredictions();
+          // A snapshot can be ahead of the feed. Keep replay cursor independent.
+          if (match.seq < displayedSeq) return;
+          displayMatchState(match.seq, match.innings, match.score);
         }
       } catch { /* The next delivery will refresh the score. */ }
     }
