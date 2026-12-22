@@ -75,6 +75,34 @@ test('Ask Match logs provider success, fallback and timeout without question or 
   assert.doesNotMatch(output, /private-test-key|Who is the top scorer|private provider detail|Asha Patel/);
 });
 
+test('Ask Match classifies safe provider HTTP diagnostics and never logs provider error details', async () => {
+  const events = [];
+  const logger = { info: line => events.push(JSON.parse(line)), warn: line => events.push(JSON.parse(line)) };
+  const privateDetail = 'Do not log this raw provider message or private credential';
+  const makeResponse = (status, code, type) => ({
+    ok: false,
+    status,
+    json: async () => ({ error: { code, type, message: privateDetail } })
+  });
+  for (const [status, code, type, expected] of [
+    [404, 'model_not_found', 'invalid_request_error', 'model_not_found'],
+    [400, 'unsupported_parameter', 'invalid_request_error', 'request_configuration'],
+    [429, 'insufficient_quota', 'rate_limit_error', 'quota_exhausted']
+  ]) {
+    const service = createMatchAnswerService({
+      apiKey: 'private-test-key', logger,
+      fetcher: async () => makeResponse(status, code, type)
+    });
+    assert.deepEqual(await service.answer(match, 'What is the current score?'),
+      answerMatchQuestion(match, 'What is the current score?'));
+    const diagnostic = events.findLast(event => event.event === 'provider_failure');
+    assert.equal(diagnostic.providerStatus, status);
+    assert.equal(diagnostic.errorCategory, expected);
+  }
+  const output = JSON.stringify(events);
+  assert.doesNotMatch(output, /private-test-key|private credential|raw provider message|current score|North/);
+});
+
 test('generated answer validator rejects invented facts and unsupported description terms', () => {
   const expected = answerMatchQuestion(match, 'Who is the top scorer?').answer;
   assert.equal(validateGeneratedMatchAnswer('Asha Patel scored 50 runs in the highest recorded innings.', expected) != null, true);

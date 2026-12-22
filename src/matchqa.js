@@ -89,6 +89,36 @@ function emitAskLog(logger, level, event, details = {}) {
   } catch {}
 }
 
+const SAFE_PROVIDER_ERROR_CATEGORIES = new Map([
+  ['model_not_found', 'model_not_found'], ['invalid_model', 'model_not_found'],
+  ['unsupported_parameter', 'request_configuration'], ['invalid_request_error', 'request_configuration'],
+  ['authentication_error', 'authentication'], ['invalid_api_key', 'authentication'],
+  ['permission_error', 'permission_denied'], ['rate_limit_error', 'rate_limited'],
+  ['rate_limit_exceeded', 'rate_limited'], ['insufficient_quota', 'quota_exhausted'],
+  ['server_error', 'provider_server_error']
+]);
+
+async function safeProviderHttpDiagnostic(response) {
+  let payload;
+  try { payload = await response.json?.(); } catch {}
+  const codes = [payload?.error?.code, payload?.error?.type]
+    .filter(value => typeof value === 'string')
+    .map(value => value.toLowerCase());
+  const explicit = codes.map(code => SAFE_PROVIDER_ERROR_CATEGORIES.get(code)).find(Boolean);
+  const status = response.status;
+  const byStatus = status === 400 ? 'request_configuration'
+    : status === 401 ? 'authentication'
+      : status === 403 ? 'permission_denied'
+        : status === 404 ? 'model_or_endpoint_not_found'
+          : status === 408 || status === 504 ? 'timeout'
+            : status === 429 ? 'rate_limited'
+              : status >= 500 ? 'provider_server_error' : 'http_error';
+  return {
+    ...(Number.isInteger(status) ? { providerStatus: status } : {}),
+    errorCategory: explicit ?? byStatus
+  };
+}
+
 // The deterministic answer is the authority for both supported intent and the
 // exact values a generated answer may contain. Constrain the model to that
 // answer's vocabulary plus neutral cricket grammar; reject every new number,
@@ -150,13 +180,17 @@ export function createMatchAnswerService({
           })
         });
         if (!response.ok) {
-          emitAskLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason: 'http_error', providerStatus: response.status });
+          const diagnostic = await safeProviderHttpDiagnostic(response);
+          emitAskLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason: 'http_error', ...diagnostic });
           return useFallback('provider_error');
         }
         let payload;
         try { payload = await response.json(); }
         catch {
-          emitAskLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason: 'invalid_response' });
+          emitAskLog(logger, 'warn', 'provider_failure', {
+            provider: 'openai', reason: 'invalid_response', providerStatus: response.status,
+            errorCategory: 'invalid_response_body'
+          });
           return useFallback('invalid_response');
         }
         const content = payload?.choices?.[0]?.message?.content;
@@ -165,14 +199,20 @@ export function createMatchAnswerService({
         catch { parsed = null; }
         const answer = validateGeneratedMatchAnswer(parsed?.answer, fallback.answer);
         if (!answer) {
-          emitAskLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason: 'invalid_or_ungrounded_response' });
+          emitAskLog(logger, 'warn', 'provider_failure', {
+            provider: 'openai', reason: 'invalid_or_ungrounded_response', providerStatus: response.status,
+            errorCategory: 'invalid_or_ungrounded_response'
+          });
           return useFallback('invalid_or_ungrounded_response');
         }
         emitAskLog(logger, 'info', 'answer_source', { source: 'openai' });
         return { answer, source: 'ai-generated' };
       } catch (error) {
         const reason = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'request_error';
-        emitAskLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason });
+        emitAskLog(logger, 'warn', 'provider_failure', {
+          provider: 'openai', reason,
+          errorCategory: reason === 'timeout' ? 'timeout' : 'transport_error'
+        });
         return useFallback(reason);
       }
     }
