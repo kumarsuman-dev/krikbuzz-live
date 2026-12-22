@@ -16,6 +16,7 @@ import { attachBallHub } from './ballhub.js';
 import { openChat } from './chat.js';
 import { readAuthConfig, readConfig } from './config.js';
 import { AuthError, normalizeEmail, openAuth } from './auth.js';
+import { bootstrapAdminFromEnv } from './create-admin.js';
 import { requireAuth, requireRole } from './authmiddleware.js';
 import { createRateLimiter } from './ratelimit.js';
 import { createModerationService, ModerationUnavailableError } from './moderation.js';
@@ -426,7 +427,7 @@ export function createMatchServer(store, live, predictions, archive, chat, auth 
   return createServer(createMatchHandler(store, live, predictions, archive, chat, auth, options));
 }
 
-function startApplication() {
+async function startApplication() {
   const config = readConfig();
   const authConfig = readAuthConfig();
   if (config.databasePath !== ':memory:') {
@@ -442,6 +443,7 @@ function startApplication() {
     isProduction: authConfig.isProduction
   });
   auth.purgeExpiredSessions();
+  await bootstrapAdminFromEnv(auth);
   const authLimiter = createRateLimiter({
     max: authConfig.authRateLimitMax,
     windowMs: authConfig.authRateLimitWindowMs
@@ -528,9 +530,8 @@ function startApplication() {
 }
 
 if (import.meta.main) {
-  try { startApplication(); }
-  catch (error) {
+  startApplication().catch(error => {
     console.error('Krikbuzz Live startup failed: ' + error.message);
     process.exitCode = 1;
-  }
+  });
 }

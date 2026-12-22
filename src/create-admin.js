@@ -80,6 +80,28 @@ async function readPassword(env = process.env) {
   return readHiddenPassword(stdin, stdout);
 }
 
+/**
+ * Idempotently provision or promote an admin account from environment variables.
+ * Does nothing unless both ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD are set.
+ * Never overwrites an existing account's password.
+ */
+export async function bootstrapAdminFromEnv(auth, env = process.env) {
+  const email = typeof env.ADMIN_BOOTSTRAP_EMAIL === 'string' ? env.ADMIN_BOOTSTRAP_EMAIL.trim() : '';
+  const password = typeof env.ADMIN_BOOTSTRAP_PASSWORD === 'string' ? env.ADMIN_BOOTSTRAP_PASSWORD : '';
+  if (!email || !password) return null;
+
+  const name = typeof env.ADMIN_BOOTSTRAP_NAME === 'string' && env.ADMIN_BOOTSTRAP_NAME.trim()
+    ? env.ADMIN_BOOTSTRAP_NAME.trim()
+    : 'Site Admin';
+
+  try {
+    return auth.promoteUserToAdmin(email);
+  } catch (error) {
+    if (error?.code !== 'USER_NOT_FOUND') throw error;
+  }
+  return auth.createAdminUser({ name, email, password });
+}
+
 /** Provision or promote an admin user directly in the local SQLite database. */
 export async function runAdminCli(argv = process.argv.slice(2), env = process.env) {
   const options = parseArgs(argv);
