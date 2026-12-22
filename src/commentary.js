@@ -23,6 +23,48 @@ export function commentaryOptions(ball) {
   return options;
 }
 
+// Only recorded values enter the prompt. Keep names within ordinary name
+// characters so provider text cannot introduce another sentence.
+export function deliveryFacts(ball) {
+  const name = value => typeof value === 'string' &&
+    /^[\p{L}\p{M}][\p{L}\p{M} .'-]{0,79}$/u.test(value) ? value.trim() : null;
+  const count = value => Number.isInteger(value) && value >= 0 && value <= 36 ? value : null;
+  const wicket = [true, 1].includes(ball.wicket) ? true : [false, 0].includes(ball.wicket) ? false : null;
+  return {
+    batter:name(ball.batter), bowler:name(ball.bowler),
+    batterRuns:count(ball.batterRuns ?? (Number.isFinite(ball.extras) ? ball.runs : null)),
+    totalRuns:count(ball.totalRuns ?? (Number.isFinite(ball.runs) && Number.isFinite(ball.extras)
+      ? ball.runs + ball.extras : null)),
+    extras:count(ball.extras), wicket,
+    legal:typeof ball.legal === 'boolean' ? ball.legal : null
+  };
+}
+
+// Exact full-sentence matching makes unsupported claims impossible to accept.
+// In particular, a wicket does not establish which batter was dismissed.
+export function groundedSentences(facts) {
+  const lines = [];
+  if (facts.wicket === true) {
+    lines.push('A wicket fell on the delivery.', 'Wicket on the delivery.');
+  } else if (facts.legal === false && facts.extras != null && facts.extras > 0) {
+    lines.push('The delivery added ' + facts.extras + ' extras.');
+  } else if (facts.batter && facts.batterRuns != null) {
+    const runs = facts.batterRuns;
+    lines.push(facts.batter + ' scored ' + runs + (runs === 1 ? ' run.' : ' runs.'));
+    if (facts.bowler) lines.push(facts.bowler + ' bowled to ' + facts.batter +
+      ', who scored ' + runs + (runs === 1 ? ' run.' : ' runs.'));
+  } else if (facts.totalRuns != null) {
+    lines.push('The delivery added ' + facts.totalRuns + (facts.totalRuns === 1 ? ' run.' : ' runs.'));
+  }
+  return lines;
+}
+
+export function validateCommentary(text, facts) {
+  if (typeof text !== 'string' || text.length > 180) return null;
+  const sentence = text.trim();
+  return groundedSentences(facts).includes(sentence) ? sentence : null;
+}
+
 export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY, fetcher = fetch, options = {}) {
   const queue = [];
   const durable = typeof archive.nextCommentaryJob === 'function';
@@ -50,10 +92,12 @@ export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY
         if (!job) break;
         const {id, seq, ball} = job;
         const candidates = summaryJob ? job.data.highlights : commentaryOptions(ball);
+        const facts = summaryJob ? null : deliveryFacts(ball);
+        const allowed = facts ? groundedSentences(facts) : [];
         const line = candidates[0] ?? '';
         let text = line, source = 'factual';
         let summaryResult=summaryJob ? {...job.data, source:'factual'} : null;
-        if (key) {
+        if (key && (summaryJob || allowed.length)) {
           let transient=false, delay=retryDelay * 2 ** (job.attempts ?? 0);
           try {
             const response = await fetcher('https://api.openai.com/v1/chat/completions', {
@@ -63,8 +107,8 @@ export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY
                 response_format:{type:'json_object'}, messages:[
                   {role:'system',content:summaryJob
                     ? 'Order the supplied factual innings highlights by importance, keeping index 0 first. Return JSON with an order array containing every index once.'
-                    : 'Choose the clearer supplied factual cricket commentary line. Return JSON with its zero-based index.'},
-                  {role:'user',content:JSON.stringify(candidates)}
+                    : 'Write one short cricket sentence using the recorded facts. Use one of these forms with the supplied values: "A wicket fell on the delivery.", "Wicket on the delivery.", "The delivery added N extras.", "BATTER scored N runs.", "BOWLER bowled to BATTER, who scored N runs.", or "The delivery added N runs." Use singular run for 1. Return JSON with a commentary string.'},
+                  {role:'user',content:JSON.stringify(summaryJob ? candidates : facts)}
                 ] })
             });
             if (response.status===429 || response.status>=500) {
@@ -85,8 +129,9 @@ export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY
                   const highlights=order.map(i=>candidates[i]);
                   summaryResult={summary:highlights.slice(0,2).join(' '), highlights, source:'ai-selected'};
                 }
-              } else if (Number.isInteger(selection.index) && candidates[selection.index] != null) {
-                text = candidates[selection.index]; source = 'ai-selected';
+              } else {
+                const generated = validateCommentary(selection.commentary, facts);
+                if (generated) { text = generated; source = 'ai-generated'; }
               }
             }
           } catch { transient=true; }

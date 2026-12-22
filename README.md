@@ -11,12 +11,12 @@ A cricket centre with a Sportmonks v2 provider adapter, shared polling, WebSocke
 - **Simulated Match & Live Replay (M2/M3):** SQLite-backed T20 simulator (`/demo`), monotonic ball sequences, WebSocket `/ws` replay via `since`, and automatic reconnect cursor recovery.
 - **Predictions & Leaderboard (M4):** Authenticated demo over predictions (`0-5`, `6-10`, `11+`), one pick per user/innings/over, over locking, `10/3/0` scoring, crash recovery on startup, personal prediction history (`/api/predictions/me`), and UTC daily/weekly/overall leaderboard (`/api/leaderboard`).
 - **Chat & Moderation (M5):** Authenticated match chat (`POST /api/matches/:id/chat`), 5 messages / 10 seconds per-user rate limit, independent `chatSince` WebSocket replay, deterministic local blocklist fallback in development, mocked AI moderation in automated tests, and fail-closed HTTP `503` in production when OpenAI moderation is unavailable.
-- **Deterministic Ask Match & Factual Commentary (M6):** Recorded-data question answering (`POST /api/real/matches/:id/ask`) and factual commentary / innings highlights with bounded retries.
+- **Deterministic Ask Match & Constrained AI Commentary (M6):** Recorded-data question answering (`POST /api/real/matches/:id/ask`) and short generated commentary validated against recorded delivery facts. Unsupported model output falls back to factual commentary; innings highlights use bounded retries.
 - **Responsive UI & Accessibility (M7):** Navy-blue broadcast UI (`web/index.html` and `web/demo.html`) tested across `1536px`, `1280px`, `768px`, `390px`, and `320px` viewports with keyboard focus preservation and screen-reader live regions.
 
 ### Implemented, Requiring External Credentials / Infrastructure (Not Externally Verified Here)
 - **Sportmonks Cricket v2 Live Feed:** Requires `CRICKET_API_TOKEN` and a paid Sportmonks subscription; tested locally with controlled fixture payloads only.
-- **OpenAI Commentary Selection & Chat Moderation:** Requires `OPENAI_API_KEY`; live OpenAI API calls were not executed here (verified via mocked fetchers and fail-closed tests).
+- **OpenAI Commentary Generation & Chat Moderation:** Commentary requests use recorded delivery facts, accept only validated generated sentences, and otherwise use factual fallback. Requires `OPENAI_API_KEY`; live OpenAI API calls were not executed here (verified via mocked fetchers and fail-closed tests).
 - **Licensed News RSS & World Rankings:** Require `NEWS_RSS_URL` + `NEWS_PUBLISHER` and `RANKINGS_JSON_PATH`.
 
 ### Not Implemented
@@ -70,8 +70,8 @@ cp .env.example .env
 | `SESSION_TTL_HOURS` | Session lifetime in hours (`1–8760`) | `168` (7 days) |
 | `AUTH_RATE_LIMIT_MAX` | Max signup/login attempts per window (`1–1000`) | `10` |
 | `AUTH_RATE_LIMIT_WINDOW_MS` | Auth rate-limit window in ms (`1000–3600000`) | `60000` |
-| `OPENAI_API_KEY` | OpenAI key for chat moderation and commentary selection | **Required in production** for chat posting (`503` if missing) |
-| `OPENAI_MODEL` | Chat completion model for commentary | `gpt-4o-mini` |
+| `OPENAI_API_KEY` | OpenAI key for chat moderation and constrained commentary generation | **Required in production** for chat posting (`503` if missing); live commentary calls are unverified |
+| `OPENAI_MODEL` | Chat completion model for constrained commentary generation | `gpt-4o-mini` |
 | `OPENAI_MODERATION_MODEL` | OpenAI moderation model | `omni-moderation-latest` |
 | `CRICKET_API_TOKEN` | Sportmonks Cricket v2 API token | Unset |
 | `NEWS_RSS_URL` | Licensed cricket RSS feed URL (paired with `NEWS_PUBLISHER`) | Unset |

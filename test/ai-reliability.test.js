@@ -26,10 +26,10 @@ test('rate-limited commentary persists fallback and resumes after restart', asyn
     await worker.close(); archive.close();
     archive=openScoreArchive(path);
     worker=createCommentaryWorker(archive,'test',async()=>({
-      ok:true,json:async()=>({choices:[{message:{content:'{"index":0}'}}]})
+      ok:true,json:async()=>({choices:[{message:{content:'{"commentary":"A scored 4 runs."}'}}]})
     }),{retryDelay:5});
     worker.wake();
-    await until(()=>archive.commentary('sportmonks:1',1)?.source==='ai-selected');
+    await until(()=>archive.commentary('sportmonks:1',1)?.source==='ai-generated');
     assert.equal(archive.nextCommentaryJob(),null);
   } finally { await worker.close(); archive.close(); rmSync(dir,{recursive:true,force:true}); }
 });

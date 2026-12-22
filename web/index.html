@@ -755,7 +755,7 @@ async function loadCommentary(id, panel) {
       const list=node('ol',null,'comment-list');
       for(const item of items.slice(0,section==='home'?4:20)) {
         const row=node('li'), text=node('div',null,'comment-text');
-        text.append(node('strong',item.text),node('span',item.source==='ai-selected'?'AI-selected · Factual data':'Factual commentary','comment-source'));
+        text.append(node('strong',item.text),node('span',item.source==='ai-generated'?'AI-generated · Factual data':item.source==='ai-selected'?'AI-selected · Factual data':'Factual commentary','comment-source'));
         row.append(node('span','Ball #'+item.seq,'delivery-tag'),text); list.append(row);
       }
       body.append(list);

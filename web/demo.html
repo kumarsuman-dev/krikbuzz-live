@@ -654,7 +654,7 @@ async function loadCommentary() {
     if(!commentary.length) list.textContent='Commentary is not available yet.';
     for(const item of commentary) {
       const row=document.createElement('li');
-      row.textContent='Ball #'+item.seq+' · '+item.text+' · '+(item.source==='ai-selected'?'AI-selected':'Factual');
+      row.textContent='Ball #'+item.seq+' · '+item.text+' · '+(item.source==='ai-generated'?'AI-generated':item.source==='ai-selected'?'AI-selected':'Factual');
       list.append(row);
     }
   } catch { lastCommentaryData=''; list.textContent='Commentary unavailable. Retrying…'; }

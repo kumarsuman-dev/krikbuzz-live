@@ -37,18 +37,18 @@ test('commentary distinguishes extras and batter runs', () => {
   assert.match(factualLine({batter:'A',runs:5}),/delivery recorded 5 runs/);
 });
 
-test('AI selection is limited to factual options and saved for display', async () => {
+test('grounded generated commentary is saved for display', async () => {
   const archive=openScoreArchive(':memory:');
   const worker=createCommentaryWorker(archive,'test-key',async()=>({
-    ok:true, json:async()=>({choices:[{message:{content:'{"index":1}'}}]})
+    ok:true, json:async()=>({choices:[{message:{content:'{"commentary":"B bowled to A, who scored 4 runs."}'}}]})
   }));
   try {
     archive.ingest('7',[{id:'1',batter:'A',bowler:'B',batterRuns:4}]);
     worker.enqueue('sportmonks:7',1,{batter:'A',bowler:'B',batterRuns:4});
     await new Promise(resolve=>setImmediate(resolve));
     await worker.close();
-    assert.equal(archive.recentCommentary('7')[0].source,'ai-selected');
-    assert.match(archive.recentCommentary('7')[0].text,/B bowled.*A recorded 4/);
+    assert.equal(archive.recentCommentary('7')[0].source,'ai-generated');
+    assert.equal(archive.recentCommentary('7')[0].text,'B bowled to A, who scored 4 runs.');
   } finally { await worker.close(); archive.close(); }
 });
 
