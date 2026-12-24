@@ -510,15 +510,15 @@ export function createMatchHandler(store, live = createLiveService(), prediction
       }
       const insight = /^\/api\/real\/matches\/(\d+)\/insights$/.exec(url.pathname);
       if (insight) {
-        if (!live.configured && !live.hasMatch?.(insight[1])) return respond(503, { error: 'Cricket provider not configured' });
+        if (!live.configured && !live.hasMatch?.(insight[1]) && !archive?.snapshot(insight[1])) return respond(503, { error: 'Cricket provider not configured' });
         try {
-          const match = await live.detail(insight[1]);
+          const match = (await live.detail(insight[1])) ?? archive?.snapshot(insight[1]);
           return match ? respond(200, await selectInsight(match)) : respond(503, { error: 'Provider unavailable' });
         } catch { return respond(502, { error: 'Insight unavailable' }); }
       }
       const real = /^\/api\/real\/matches\/(\d+)(\/stream)?$/.exec(url.pathname);
       if (real) {
-        if (!live.configured && !live.hasMatch?.(real[1])) return respond(503, { error: 'Cricket provider not configured' });
+        if (!live.configured && !live.hasMatch?.(real[1]) && !archive?.snapshot(real[1])) return respond(503, { error: 'Cricket provider not configured' });
         if (real[2]) {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'connection': 'keep-alive' });
           res.write(': connected\n\n');
@@ -526,7 +526,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
           return;
         }
         try {
-          const match = await live.detail(real[1]);
+          const match = (await live.detail(real[1])) ?? archive?.snapshot(real[1]);
           return match ? respond(200, { match, seq:archive?.lastEvent(real[1]) ?? 0,
             ...live.info?.(real[1]) }) : respond(503, { error: 'Provider unavailable' });
         } catch {

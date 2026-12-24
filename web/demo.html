@@ -1,796 +1,740 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#071321">
-<link rel="manifest" href="/manifest.webmanifest">
-<title>Krikbuzz Live</title>
-<style>
-:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef5ff;background:#071321;color-scheme:dark;--line:#263e5c;--muted:#b2c5df;--blue:#39aaff;--panel:#101f35}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -15%,#112b4c 0,transparent 45%),#071321}
-main{max-width:1536px;margin:auto;padding:20px 26px 30px;display:grid;gap:18px}
-header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:4px 2px 16px;border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:11px;color:#eef5ff;text-decoration:none}.brand-mark{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;background:linear-gradient(145deg,#218fe0,#164c89);border:1px solid #5db9ff55;box-shadow:0 8px 24px #00539a40;font-size:1.25rem}.brand-copy{display:grid;gap:2px}.brand-name{font-size:clamp(1.2rem,2.3vw,1.55rem);font-weight:850;font-style:italic;letter-spacing:-.055em}.brand-name span{color:#51b9ff}.brand-tag{color:#91a8c7;font-size:.72rem;font-weight:650;letter-spacing:.04em}
-.header-actions,.header-nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.header-nav a,.header-actions a{min-height:40px;display:inline-flex;align-items:center;gap:7px;padding:0 13px;border-radius:10px;border:1px solid #294568;background:#0d1c30;color:#c6d7eb;text-decoration:none;font-size:.88rem;font-weight:650}.header-nav a:hover,.header-actions a:hover{background:#152b47;color:#fff}.header-actions .live{color:#fff;background:#d82942;border-color:#f45d70}
-.layout{display:grid;grid-template-columns:minmax(300px,.82fr) minmax(420px,1.18fr);gap:18px;align-items:start}.score-column,.demo-panels{display:flex;flex-direction:column;gap:16px;min-width:0}
-h1{font-size:1px;margin:0;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}h2{font-size:1.18rem;letter-spacing:-.025em;margin:0 0 13px}h3{font-size:1rem;margin:14px 0 8px}a{color:var(--blue)}a:focus-visible,button:focus-visible{outline:3px solid #65c2ff;outline-offset:3px}
-section{background:linear-gradient(140deg,#12223a,#0e1c30);border:1px solid var(--line);border-radius:16px;padding:19px;min-width:0;box-shadow:0 10px 26px #00000018}
-.demo-score{min-height:405px;display:flex;flex-direction:column;justify-content:center;text-align:center;position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 0%,#1a5b9b 0,transparent 56%),linear-gradient(180deg,#0c315c 0%,#102b48 76%,#183d35 76%,#214b38 100%);border-color:#285589;padding:28px 22px 0}
-.demo-score::before{content:"";position:absolute;inset:auto -8% 21% -8%;height:34%;opacity:.3;background:repeating-linear-gradient(168deg,transparent 0 15px,#7bc9ff 16px 18px,transparent 19px 30px);pointer-events:none}.score-head,.score,.score-details,.pitch{position:relative;z-index:1}.score-head{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap}.score-head .label{color:#c4d9f2}.score{margin:16px 0 4px}.score-details{font-size:1rem}.pitch{margin:28px -22px 0;padding:14px 20px;background:linear-gradient(90deg,#214c37,#316547 50%,#214c37);border-top:1px solid #9bd9ad35;color:#d8f5df;font-size:.84rem}
-.demo-feed,.demo-predictions,.demo-chat,.demo-ask,.demo-account{background:linear-gradient(135deg,#12223a,#0e1c30)}.demo-feed{padding:0;overflow:hidden}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 19px;border-bottom:1px solid var(--line)}.panel-head h2{margin:0}.panel-body{padding:16px 19px}.demo-predictions{background:linear-gradient(130deg,#291775,#171a43);border-color:#5745aa}.demo-ask{background:linear-gradient(120deg,#172a50,#131e39)}
-.label{color:var(--muted);font-size:.9rem}.score{font-size:clamp(3rem,7vw,5rem);font-weight:850;line-height:1.02;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.live{color:#fff;background:#df293c;border-radius:99px;padding:5px 12px;font-size:.76rem;font-weight:750;letter-spacing:.05em}
-li{padding:11px 0;border-bottom:1px solid var(--line);list-style:none}ul{padding:0;margin:0}.demo-feed ul,.demo-chat ul{border-left:2px solid #279fff;padding-left:14px}.demo-feed ul{max-height:260px;overflow:auto}.demo-chat ul{max-height:190px;overflow:auto}
-button{background:#187bc5;color:#fff;border:1px solid #438fce;border-radius:9px;padding:10px 15px;font:inherit;cursor:pointer;font-weight:650}button:hover:not(:disabled){filter:brightness(1.12)}button:disabled{opacity:.6;cursor:not-allowed}.demo-footer{display:flex;justify-content:flex-end;gap:20px;padding:0 2px}.demo-footer a{display:inline-flex;align-items:center;min-height:42px;padding:0 4px;font-weight:650}
-button,.demo-footer a,input,select{min-height:44px}input,select{padding:10px 12px;border:1px solid #395679;border-radius:9px;background:#0b192c;color:#eef5ff;font:inherit;max-width:100%}
-input:focus-visible,select:focus-visible{outline:3px solid #65c2ff;outline-offset:3px}
-.auth-form,.inline-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}.auth-form label,.inline-form label{display:grid;gap:5px;font-size:.85rem;color:var(--muted);flex:1 1 145px}.auth-form input,.inline-form input,.inline-form select{width:100%}.auth-tabs{display:flex;gap:8px;margin-bottom:10px}.auth-tabs button{flex:1;background:#0b192c;border-color:#365271}.auth-tabs button[aria-pressed=true]{background:#224c78;border-color:#65c2ff}.role-badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#193659;border:1px solid #3b6694;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;margin-left:8px}
-.form-error{color:#ff9aa6;font-size:.9rem}.form-ok{color:#8ce99a;font-size:.9rem}[hidden]{display:none!important}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.skip{position:absolute;top:-100px;left:10px;background:#65bfff;color:#071321;padding:10px;z-index:5}.skip:focus{top:8px}li,p{overflow-wrap:anywhere}
-@media(max-width:980px){main{padding:15px}.layout{grid-template-columns:minmax(0,1fr)}.demo-score{min-height:280px}.score-column{order:0}.demo-panels{order:1}.header-nav{order:3;width:100%}.header-actions{margin-left:auto}}
-@media(max-width:560px){main{padding:12px;gap:13px}.layout,.score-column,.demo-panels{gap:12px}header{gap:12px;padding-bottom:12px}.header-nav a,.header-actions a{padding:0 10px;font-size:.8rem}.brand-mark{width:37px;height:37px}.brand-tag{font-size:.66rem}section{padding:15px}.demo-feed{padding:0}.panel-head{padding:14px 15px}.panel-body{padding:13px 15px}.demo-score{min-height:245px;padding:23px 14px 0}.pitch{margin:20px -14px 0;padding:12px 10px}.demo-footer{justify-content:space-between;gap:10px;font-size:.86rem}.auth-form,.inline-form{align-items:stretch}.auth-form label,.inline-form label{flex-basis:100%}}
-@media(max-width:380px){main{padding:9px}.header-actions{gap:6px}.header-actions a{padding:0 8px}.brand-name{font-size:1.1rem}.score{font-size:2.8rem}.demo-footer{font-size:.8rem}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-</style>
-</head>
-<body><a class="skip" href="#demo-main">Skip to content</a><main id="demo-main" tabindex="-1">
-<header>
-  <a class="brand" href="/" aria-label="Krikbuzz Live cricket centre">
-    <span class="brand-mark" aria-hidden="true">🏏</span>
-    <span class="brand-copy"><span class="brand-name">Krikbuzz <span>Live</span></span><span class="brand-tag">SIMULATED MATCH CENTRE</span></span>
-  </a>
-  <h1>Krikbuzz Live simulated demo</h1>
-  <nav class="header-nav" aria-label="Main navigation"><a href="/">Cricket centre</a><a href="/#leaderboard">Leaderboard</a></nav>
-  <div class="header-actions"><a class="live" href="#scoreboard"><span aria-hidden="true">●</span> LIVE</a><span id="status" class="label" role="status">Connecting</span></div>
-</header>
-<div class="layout">
-  <div class="score-column">
-    <section id="scoreboard" class="demo-score" aria-label="Live scoreboard">
-      <div class="score-head"><span class="live">● LIVE</span><span class="label">Simulated T20 · Innings <span id="innings">—</span></span></div>
-      <div class="score" id="score">—</div>
-      <div id="details" class="label score-details">Loading score</div>
-      <div class="pitch">Live demo scoreboard · updates as deliveries arrive</div>
-    </section>
-    <div id="score-announcement" class="sr-only" role="status" aria-atomic="true"></div>
-  </div>
-  <div class="demo-panels">
-    <section class="demo-account" aria-label="Account">
-      <div id="account-summary" class="label">Sign in to submit over predictions and chat messages.</div>
-      <div id="account-signed-in" hidden>
-        <strong id="account-name"></strong><span id="account-role" class="role-badge"></span>
-        <button id="push-btn" type="button" hidden>Enable wicket alerts</button>
-        <button id="logout-btn" type="button">Sign out</button>
-      </div>
-      <div id="account-signed-out">
-        <div class="auth-tabs">
-          <button id="mode-login" type="button" aria-pressed="true">Sign in</button>
-          <button id="mode-signup" type="button" aria-pressed="false">Create account</button>
-        </div>
-        <form id="auth-form" class="auth-form">
-          <label id="auth-name-wrap" hidden>Name <input id="auth-name" type="text" autocomplete="name" minlength="2" maxlength="80"></label>
-          <label>Email <input id="auth-email" type="email" autocomplete="email" required></label>
-          <label>Password <input id="auth-password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
-          <button id="auth-submit" type="submit">Sign in</button>
-        </form>
-        <p id="auth-feedback" class="label" role="status"></p>
-      </div>
-    </section>
-    <section class="demo-feed">
-      <div class="panel-head"><h2>Ball by ball</h2><span class="label">Live feed</span></div>
-      <div class="panel-body"><ul id="feed"><li>Loading deliveries</li></ul><button id="retry" hidden>Retry</button>
-        <h3>Saved commentary</h3><ul id="saved-commentary"><li>Loading commentary…</li></ul>
-      </div>
-    </section>
-    <section class="demo-predictions" aria-labelledby="prediction-title"><h2 id="prediction-title">Over predictions</h2>
-      <p class="label">Simulated match · Buckets are 0–5, 6–10 and 11+ runs. Correct picks earn 10 points, adjacent picks earn 3.</p>
-      <p id="prediction-status" role="status">Loading prediction overview…</p>
-      <form id="prediction-form" class="inline-form" hidden>
-        <label>Innings <select id="pred-innings"><option value="1">1</option><option value="2">2</option></select></label>
-        <label>Over <select id="pred-over"></select></label>
-        <label>Runs bucket <select id="pred-bucket"><option value="0-5">0–5</option><option value="6-10">6–10</option><option value="11+">11+</option></select></label>
-        <button id="pred-submit" type="submit">Submit prediction</button>
-      </form>
-      <p id="pred-feedback" class="label" role="status"></p>
-      <ul id="prediction-rows"></ul>
-      <div id="my-predictions-wrap" hidden><h3>My predictions</h3><ul id="my-predictions"></ul></div>
-      <p id="prediction-guest-hint" class="label">Sign in above to submit personal over predictions and track points.</p>
-    </section>
-    <section class="demo-chat"><h2>Fan chat</h2><p id="chat-hint" class="label">Sign in above to post in fan chat.</p>
-      <form id="chat-form" class="inline-form" hidden>
-        <label>Message <input id="chat-input" type="text" maxlength="500" placeholder="Share your match reaction…" required></label>
-        <button id="chat-submit" type="submit">Send</button>
-      </form>
-      <p id="chat-feedback" class="label" role="status"></p>
-      <p id="chat-status" class="label" role="status">Loading chat history…</p><ul id="chat"><li>Loading messages</li></ul>
-    </section>
-    <section class="demo-ask" aria-labelledby="ask-title"><h2 id="ask-title">Ask the Match</h2>
-      <p class="label">Ask about the recorded demo scorecard.</p>
-      <form id="ask-form" class="inline-form">
-        <label>Question <input id="ask-input" type="text" maxlength="500" placeholder="What is the current score?" required></label>
-        <button id="ask-submit" type="submit">Ask</button>
-        <button id="ask-voice" type="button" aria-label="Ask by voice">Voice</button>
-      </form>
-      <p id="ask-snapshot" class="label" hidden></p>
-      <p id="ask-answer" class="label" role="status"></p>
-    </section>
-  </div>
-</div>
-<p class="demo-footer"><a href="/#leaderboard">View leaderboard →</a><a href="/">Cricket centre →</a></p>
-<script type="module">
-const el = id => document.getElementById(id);
-document.querySelector('.skip').addEventListener('click',event=>{event.preventDefault();el('demo-main').focus();});
-let cursor = 0;
-let busy = false;
-let first = true;
-let waiting = false;
-let displayedSeq = -1;
-
-function displayMatchState(seq, innings, score) {
-  if (seq < displayedSeq) return;
-  displayedSeq = seq;
-  el('innings').textContent = innings;
-  el('score').textContent = score.runs + '/' + score.wickets;
-  el('details').textContent = score.overs + ' overs · RR ' + score.runRate;
-  announceScore();
-}
-
-function displayDeliveryState(ball) {
-  // The persisted match has already advanced when an innings ends.
-  if (ball.inningsEnded) {
-    displayMatchState(ball.seq, ball.innings === 1 ? 2 : 1,
-      { runs: 0, wickets: 0, overs: '0.0', runRate: 0 });
-  } else {
-    displayMatchState(ball.seq, ball.innings, ball.score);
-  }
-}
-let predictionRequest = 0;
-const chatMessages = new Map();
-let chatConfirmed = 0, chatLastSeen = 0;
-let chatLoading=false, lastPredictionData='', lastCommentaryData='';
-let lastPredictionState = null;
-let lastAnnounced='', pendingAnnouncement='', announceTimer, lastAnnounceTime=0;
-// Session token is mirrored in sessionStorage (cleared on logout/401); never stored in localStorage.
-const SESSION_KEY = 'krikbuzz_session_token';
-let authToken = null;
-let currentUser = null;
-let authMode = 'login';
-
-for (let i = 0; i < 20; i++) {
-  const opt = document.createElement('option');
-  opt.value = String(i);
-  opt.textContent = 'Over ' + (i + 1);
-  el('pred-over').append(opt);
-}
-
-function setToken(token) {
-  authToken = token || null;
-  try {
-    if (authToken) sessionStorage.setItem(SESSION_KEY, authToken);
-    else sessionStorage.removeItem(SESSION_KEY);
-  } catch { /* sessionStorage unavailable */ }
-}
-
-function authHeaders(extra = {}) {
-  const headers = { ...extra };
-  if (authToken) headers.authorization = 'Bearer ' + authToken;
-  return headers;
-}
-
-async function updatePushControl() {
-  const button = el('push-btn');
-  button.hidden = !(currentUser && 'serviceWorker' in navigator && 'PushManager' in window &&
-    'Notification' in window && window.isSecureContext);
-  if (button.hidden) return;
-  try {
-    const registration = await navigator.serviceWorker.ready;
-    button.textContent = await registration.pushManager.getSubscription()
-      ? 'Disable wicket alerts' : 'Enable wicket alerts';
-  } catch { button.textContent = 'Enable wicket alerts'; }
-}
-
-function pushKeyBytes(value) {
-  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
-  return Uint8Array.from(atob(padded), char => char.charCodeAt(0));
-}
-
-el('push-btn').addEventListener('click', async event => {
-  const button = event.currentTarget;
-  const feedback = el('auth-feedback');
-  if (!currentUser || !authToken) { feedback.textContent = 'Sign in to manage wicket alerts.'; return; }
-  button.disabled = true;
-  try {
-    const registration = await navigator.serviceWorker.ready;
-    const existing = await registration.pushManager.getSubscription();
-    if (existing) {
-      const response = await fetch('/api/push/unsubscribe', {
-        method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ endpoint: existing.endpoint })
-      });
-      if (!response.ok) throw new Error('unsubscribe failed');
-      await existing.unsubscribe();
-    } else {
-      const keyResponse = await fetch('/api/push/vapid-public-key');
-      if (!keyResponse.ok) throw new Error('push key unavailable');
-      const keyData = await keyResponse.json();
-      if (!keyData.configured || !keyData.publicKey) throw new Error('push unavailable');
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true, applicationServerKey: pushKeyBytes(keyData.publicKey)
-      });
-      const response = await fetch('/api/push/subscribe', {
-        method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ endpoint: subscription.endpoint, keys: subscription.toJSON().keys, matchId: 'demo' })
-      });
-      if (!response.ok) {
-        await subscription.unsubscribe();
-        throw new Error('subscription rejected');
-      }
-    }
-    feedback.textContent = '';
-    await updatePushControl();
-  } catch {
-    feedback.textContent = 'Wicket alerts are unavailable. Check sign-in, browser permission and server configuration.';
-  } finally { button.disabled = false; }
-});
-
-function renderAuthState() {
-  const signedIn = Boolean(currentUser);
-  el('account-signed-in').hidden = !signedIn;
-  el('account-signed-out').hidden = signedIn;
-  el('prediction-form').hidden = !signedIn;
-  el('my-predictions-wrap').hidden = !signedIn;
-  el('prediction-guest-hint').hidden = signedIn;
-  el('chat-form').hidden = !signedIn;
-  void updatePushControl();
-  el('chat-hint').textContent = signedIn
-    ? 'Posting as ' + currentUser.name
-    : 'Sign in above to post in fan chat.';
-  if (signedIn) {
-    el('account-summary').textContent = 'Signed in';
-    el('account-name').textContent = currentUser.name;
-    el('account-role').textContent = currentUser.role;
-    loadMyPredictions();
-  } else {
-    el('account-summary').textContent = 'Sign in to submit over predictions and chat messages.';
-    el('my-predictions').replaceChildren();
-    el('pred-feedback').textContent = '';
-    el('chat-feedback').textContent = '';
-  }
-}
-
-function setAuthMode(mode) {
-  authMode = mode;
-  const isSignup = mode === 'signup';
-  el('mode-login').setAttribute('aria-pressed', String(!isSignup));
-  el('mode-signup').setAttribute('aria-pressed', String(isSignup));
-  el('auth-name-wrap').hidden = !isSignup;
-  el('auth-name').required = isSignup;
-  el('auth-password').autocomplete = isSignup ? 'new-password' : 'current-password';
-  el('auth-submit').textContent = isSignup ? 'Create account' : 'Sign in';
-  el('auth-feedback').textContent = '';
-}
-
-el('mode-login').addEventListener('click', () => setAuthMode('login'));
-el('mode-signup').addEventListener('click', () => setAuthMode('signup'));
-
-async function restoreSession() {
-  let saved = null;
-  try { saved = sessionStorage.getItem(SESSION_KEY); } catch {}
-  if (!saved) { renderAuthState(); return; }
-  authToken = saved;
-  try {
-    const res = await fetch('/api/auth/me', { headers: authHeaders() });
-    if (!res.ok) {
-      setToken(null);
-      currentUser = null;
-    } else {
-      currentUser = (await res.json()).user;
-    }
-  } catch {
-    currentUser = null;
-  }
-  renderAuthState();
-}
-
-el('auth-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const btn = el('auth-submit');
-  const feedback = el('auth-feedback');
-  btn.disabled = true;
-  feedback.className = 'label';
-  feedback.textContent = authMode === 'signup' ? 'Creating account…' : 'Signing in…';
-  try {
-    const endpoint = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
-    const payload = authMode === 'signup'
-      ? { name: el('auth-name').value, email: el('auth-email').value, password: el('auth-password').value }
-      : { email: el('auth-email').value, password: el('auth-password').value };
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      feedback.className = 'form-error';
-      feedback.textContent = data.error || 'Authentication failed.';
-      return;
-    }
-    setToken(data.token);
-    currentUser = data.user;
-    el('auth-password').value = '';
-    feedback.textContent = '';
-    renderAuthState();
-  } catch {
-    feedback.className = 'form-error';
-    feedback.textContent = 'Authentication unavailable. Try again.';
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-let askRequest = 0;
-let pendingAsk = null;
-let pendingQuestion = '';
-
-el('ask-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const input = el('ask-input');
-  const answer = el('ask-answer');
-  const snapshot = el('ask-snapshot');
-  const question = input.value.trim();
-  if (!question) {
-    answer.className = 'form-error';
-    answer.textContent = 'Please enter a question.';
-    snapshot.hidden = true;
-    return;
-  }
-  if (pendingAsk && pendingQuestion === question) return;
-  const request = ++askRequest;
-  pendingAsk?.abort();
-  const controller = new AbortController();
-  pendingAsk = controller;
-  pendingQuestion = question;
-  snapshot.hidden = true;
-  el('ask-form').setAttribute('aria-busy', 'true');
-  answer.className = 'label';
-  answer.textContent = 'Checking stored match data…';
-  try {
-    const res = await fetch('/api/matches/demo/ask', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ question }),
-      signal: controller.signal
-    });
-    const data = await res.json().catch(() => ({}));
-    if (request !== askRequest) return;
-    if (!res.ok) {
-      answer.className = 'form-error';
-      answer.textContent = data.error || 'Question service unavailable. Try again.';
-      return;
-    }
-    answer.className = 'form-ok';
-    answer.textContent = data.answer || 'The available match data cannot answer that question.';
-    const source = data.source === 'ai-generated' ? 'AI-generated answer' : 'Stored-data answer';
-    const captured = data.snapshotAt ? new Date(data.snapshotAt).toLocaleTimeString() : 'time unavailable';
-    snapshot.textContent = source + ' · answer snapshot captured at ' + captured;
-    snapshot.hidden = false;
-  } catch {
-    if (request !== askRequest) return;
-    answer.className = 'form-error';
-    answer.textContent = 'Question service unavailable. Try again.';
-  } finally {
-    if (request === askRequest) {
-      pendingAsk = null;
-      pendingQuestion = '';
-      el('ask-form').removeAttribute('aria-busy');
-    }
-  }
-});
-
-const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-el('ask-voice').addEventListener('click', () => {
-  const answer = el('ask-answer');
-  if (!SpeechRec) {
-    answer.className = 'label';
-    answer.textContent = 'Voice input is not supported in this browser; type your question above.';
-    return;
-  }
-  const rec = new SpeechRec();
-  rec.lang = 'en-IN';
-  rec.interimResults = false;
-  rec.maxAlternatives = 1;
-  answer.className = 'label';
-  answer.textContent = 'Listening…';
-  rec.onresult = event => {
-    const transcript = event.results?.[0]?.[0]?.transcript?.trim();
-    if (transcript) {
-      el('ask-input').value = transcript;
-      el('ask-form').requestSubmit();
-    }
-  };
-  rec.onerror = event => {
-    answer.className = 'form-error';
-    answer.textContent = event.error === 'not-allowed'
-      ? 'Microphone permission denied. Type your question above.'
-      : 'Voice recognition unavailable. Type your question above.';
-  };
-  try { rec.start(); } catch {
-    answer.className = 'form-error';
-    answer.textContent = 'Voice recognition could not start.';
-  }
-});
-
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
-}
-window.addEventListener('offline', () => {
-  el('status').textContent = 'Offline · Cached scorecard';
-  el('status').className = 'label';
-});
-window.addEventListener('online', () => {
-  refresh();
-});
-
-el('logout-btn').addEventListener('click', async () => {
-  try {
-    if (authToken) {
-      await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() });
-    }
-  } catch {}
-  setToken(null);
-  currentUser = null;
-  renderAuthState();
-});
-
-async function loadMyPredictions() {
-  if (!currentUser || !authToken) return;
-  try {
-    const res = await fetch('/api/predictions/me', { headers: authHeaders() });
-    if (res.status === 401) { setToken(null); currentUser = null; renderAuthState(); return; }
-    if (!res.ok) return;
-    const data = await res.json();
-    const list = el('my-predictions');
-    list.replaceChildren();
-    if (!data.overPredictions.length) {
-      const empty = document.createElement('li');
-      empty.textContent = 'No personal predictions yet.';
-      list.append(empty);
-      return;
-    }
-    for (const row of data.overPredictions) {
-      const li = document.createElement('li');
-      const outcome = row.points != null ? row.points + ' pts' : (row.settled_at ? 'Voided' : 'Pending');
-      li.textContent = 'Innings ' + row.innings + ' · Over ' + (row.over_number + 1) + ' · ' + row.bucket + ' · ' + outcome;
-      list.append(li);
-    }
-  } catch {}
-}
-
-el('prediction-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const btn = el('pred-submit');
-  const feedback = el('pred-feedback');
-  btn.disabled = true;
-  feedback.className = 'label';
-  feedback.textContent = 'Submitting prediction…';
-  try {
-    const res = await fetch('/api/matches/demo/predictions', {
-      method: 'POST',
-      headers: authHeaders({ 'content-type': 'application/json' }),
-      body: JSON.stringify({
-        innings: Number(el('pred-innings').value),
-        over: Number(el('pred-over').value),
-        bucket: el('pred-bucket').value
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401) {
-      setToken(null); currentUser = null; renderAuthState();
-      el('auth-feedback').className = 'form-error';
-      el('auth-feedback').textContent = 'Session expired. Please sign in again.';
-      return;
-    }
-    if (!res.ok) {
-      feedback.className = 'form-error';
-      feedback.textContent = data.error || 'Could not submit prediction.';
-      if (res.status === 409) {
-        lastPredictionData = '';
-        await loadPredictions();
-      }
-      return;
-    }
-    feedback.className = 'form-ok';
-    feedback.textContent = 'Prediction saved for Over ' + (Number(el('pred-over').value) + 1) + ' (' + el('pred-bucket').value + ').';
-    lastPredictionData = '';
-    await Promise.all([loadPredictions(), loadMyPredictions()]);
-  } catch {
-    feedback.className = 'form-error';
-    feedback.textContent = 'Prediction service unavailable.';
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-
-el('chat-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const input = el('chat-input');
-  const btn = el('chat-submit');
-  const feedback = el('chat-feedback');
-  const text = input.value.trim();
-  if (!text) return;
-  btn.disabled = true;
-  feedback.className = 'label';
-  feedback.textContent = 'Sending…';
-  try {
-    const submissionKey = (crypto?.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random());
-    const res = await fetch('/api/matches/demo/chat', {
-      method: 'POST',
-      headers: authHeaders({ 'content-type': 'application/json' }),
-      body: JSON.stringify({ text, submissionKey })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401) {
-      setToken(null); currentUser = null; renderAuthState();
-      el('auth-feedback').className = 'form-error';
-      el('auth-feedback').textContent = 'Session expired. Please sign in again.';
-      return;
-    }
-    if (!res.ok) {
-      feedback.className = 'form-error';
-      feedback.textContent = data.error || 'Message could not be sent.';
-      return;
-    }
-    input.value = '';
-    feedback.className = 'form-ok';
-    feedback.textContent = 'Message sent.';
-    if (data.message) addChat(data.message);
-  } catch {
-    feedback.className = 'form-error';
-    feedback.textContent = 'Chat service unavailable.';
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-function announceScore() {
-  if(document.hidden) return;
-  pendingAnnouncement='Innings '+el('innings').textContent+', '+el('score').textContent+
-    ', '+el('details').textContent;
-  const publish=()=>{
-    announceTimer=null;
-    if(!document.hidden && pendingAnnouncement!==lastAnnounced) {
-      lastAnnounced=pendingAnnouncement; lastAnnounceTime=Date.now();
-      el('score-announcement').textContent=lastAnnounced;
-    }
-  };
-  const wait=Math.max(0,10000-(Date.now()-lastAnnounceTime));
-  if(!wait) {clearTimeout(announceTimer);publish();}
-  else if(!announceTimer) announceTimer=setTimeout(publish,wait);
-}
-function syncPredictionControls(data) {
-  lastPredictionState = data;
-  const statusEl = el('prediction-status');
-  statusEl.textContent='Innings '+data.innings+' · Over '+(data.currentOver+1)+
-    (data.currentLocked?' · Current over locked':' · Current over open')+
-    (data.nextOver==null?' · Final scheduled over':' · Next over '+(data.nextOver+1));
-
-  const openOvers = new Set();
-  if (!data.currentLocked && data.currentOver >= 0 && data.currentOver < 20) {
-    openOvers.add(data.currentOver);
-  }
-  if (data.nextOver != null && data.nextOver >= 0 && data.nextOver < 20) {
-    openOvers.add(data.nextOver);
-  }
-
-  const inningsEl = el('pred-innings');
-  const overEl = el('pred-over');
-  const submitBtn = el('pred-submit');
-  inningsEl.value = String(data.innings);
-  for (const opt of inningsEl.options) {
-    opt.disabled = Number(opt.value) !== data.innings;
-  }
-
-  for (const opt of overEl.options) {
-    const overNum = Number(opt.value);
-    const isOpen = openOvers.has(overNum);
-    opt.disabled = !isOpen;
-    opt.textContent = 'Over ' + (overNum + 1) + (isOpen ? ' (open)' : '');
-  }
-
-  const currentSelection = Number(overEl.value);
-  if (openOvers.size > 0) {
-    submitBtn.disabled = false;
-    if (!openOvers.has(currentSelection)) {
-      const targetOver = data.currentLocked && data.nextOver != null ? data.nextOver : data.currentOver;
-      overEl.value = String(targetOver);
-    }
-  } else {
-    submitBtn.disabled = true;
-    statusEl.textContent += ' · Waiting for next innings to open predictions.';
-  }
-}
-
-async function loadPredictions() {
-  const request=++predictionRequest;
-  try {
-    const response=await fetch('/api/matches/demo/predictions');
-    if(!response.ok) throw Error();
-    const data=await response.json();
-    if(request!==predictionRequest) return;
-    const fingerprint=JSON.stringify(data);
-    if(fingerprint===lastPredictionData) return;
-    lastPredictionData=fingerprint;
-    syncPredictionControls(data);
-    const rows=el('prediction-rows'); rows.replaceChildren();
-    if(!data.rows.length) rows.textContent='No predictions recorded yet.';
-    for(const row of data.rows) {
-      const item=document.createElement('li');
-      item.textContent='Innings '+row.innings+' · Over '+(row.over+1)+' · '+row.bucket+
-        ': '+row.predictions+' picks ('+row.settled+' settled'+(row.voided?', '+row.voided+' voided':'')+')';
-      rows.append(item);
-    }
-  } catch { if(request===predictionRequest) {lastPredictionData=''; el('prediction-status').textContent='Prediction overview unavailable.';} }
-}
-function addChat(message) {
-  if(message.match_id !== 'demo') return;
-  chatLastSeen=Math.max(chatLastSeen,message.id);
-  if(chatMessages.has(message.id)) return;
-  chatMessages.set(message.id, message);
-  if(chatMessages.size>100) chatMessages.delete(Math.min(...chatMessages.keys()));
-  const list = el('chat');
-  list.replaceChildren();
-  for (const item of [...chatMessages.values()].sort((a,b)=>a.id-b.id).slice(-100)) {
-    const row=document.createElement('li');
-    row.textContent=(item.username || item.subject) + ' · ' + item.text;
-    list.append(row);
-  }
-}
-async function loadChat() {
-  if(chatLoading) return;
-  chatLoading=true;
-  try {
-    let since=chatConfirmed, count=0;
-    while (true) {
-      const response=await fetch('/api/matches/demo/chat?since='+since);
-      if(!response.ok) throw Error();
-      const {messages}=await response.json();
-      if(!messages.length) break;
-      for(const message of messages) addChat(message);
-      count+=messages.length;
-      since=messages.at(-1).id;
-      chatConfirmed=Math.max(chatConfirmed,since);
-      if(messages.length<100) break;
-    }
-    if(!count && !chatMessages.size) el('chat').textContent='No messages yet.';
-    el('chat-status').textContent=chatMessages.size?'Chat history loaded':'No messages yet.';
-  } catch {
-    el('chat-status').textContent='Chat history unavailable. Reconnecting will retry.';
-    if(!chatMessages.size) el('chat').textContent='No cached messages.';
-  } finally { chatLoading=false; }
-}
-async function refresh() {
-  if (busy) return;
-  busy = true;
-  try {
-    const [matchResponse, ballsResponse] = await Promise.all([
-      fetch('/api/matches/demo'), fetch('/api/matches/demo/balls?since=' + cursor)
-    ]);
-    if (!matchResponse.ok || !ballsResponse.ok) throw new Error('Unable to load match');
-    const match = await matchResponse.json();
-    const { balls } = await ballsResponse.json();
-    displayMatchState(match.seq, match.innings, match.score);
-    if (first || waiting) { el('feed').replaceChildren(); first = false; waiting = false; }
-    let latestBall = null;
-    for (const ball of balls) {
-      if (ball.seq <= cursor) continue;
-      const item = document.createElement('li');
-      item.textContent = 'Ball ' + ball.seq + ' · ' + ball.batter + ' · ' +
-        (ball.wicket ? 'Wicket' : ball.extras ? 'Wide' : ball.runs + ' runs');
-      el('feed').prepend(item);
-      cursor = ball.seq;
-      latestBall = ball;
-    }
-    if (latestBall && latestBall.seq > match.seq) displayDeliveryState(latestBall);
-    if (!cursor) { el('feed').textContent = 'Waiting for the first delivery'; waiting = true; }
-    while (el('feed').children.length > 100) el('feed').lastElementChild.remove();
-    el('status').textContent = 'Live';
-    el('status').className = 'live';
-    el('retry').hidden = true;
-  } catch {
-    el('status').textContent = 'Connection interrupted';
-    el('status').className = 'label';
-    el('retry').hidden = false;
-  } finally { busy = false; }
-}
-el('retry').addEventListener('click', refresh);
-function connect() {
-  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const socket = new WebSocket(protocol + '//' + location.host + '/ws?matchId=demo&since=' + cursor + '&chatSince=' + chatLastSeen);
-  socket.onopen = () => { el('status').textContent = 'Live'; loadChat(); };
-  socket.onmessage = async event => {
-    let ball;
-    try { ball = JSON.parse(event.data); } catch { return; }
-    if (ball.type === 'chat') { addChat(ball.message); return; }
-    if (ball.type !== 'ball' || ball.seq <= cursor) return;
-    if (ball.seq !== cursor + 1) { socket.close(); return; }
-    if (waiting) { el('feed').replaceChildren(); waiting = false; }
-    const item = document.createElement('li');
-    item.textContent = 'Ball ' + ball.seq + ' · ' + ball.batter + ' · ' +
-      (ball.wicket ? 'Wicket' : ball.extras ? 'Wide' : ball.runs + ' runs');
-    el('feed').prepend(item);
-    cursor = ball.seq;
-    const isCurrent = ball.seq >= displayedSeq;
-    displayDeliveryState(ball);
-    while (el('feed').children.length > 100) el('feed').lastElementChild.remove();
-    // Keep prediction window in sync with live deliveries without weakening backend locking.
-    const ballCurrentOver = Math.floor(ball.score.legalBalls / 6);
-    const ballNextOver = ballCurrentOver + 1 < 20 ? ballCurrentOver + 1 : null;
-    const ballLocked = ball.score.legalBalls % 6 !== 0 || (!ball.legal && (ball.extras || 0) > 0);
-    if (isCurrent && !ball.inningsEnded && lastPredictionState &&
-        (lastPredictionState.innings !== ball.innings ||
-         lastPredictionState.currentOver !== ballCurrentOver ||
-         lastPredictionState.currentLocked !== ballLocked)) {
-      syncPredictionControls({
-        ...lastPredictionState,
-        innings: ball.innings,
-        currentOver: ballCurrentOver,
-        currentLocked: ballLocked,
-        nextOver: ballNextOver
-      });
-    }
-    if (ball.completedOverRuns != null) {
-      loadPredictions();
-      if (currentUser) loadMyPredictions();
-    }
-    if (ball.inningsEnded) {
-      if (isCurrent && lastPredictionState) {
-        syncPredictionControls({ ...lastPredictionState,
-          innings: ball.innings === 1 ? 2 : 1,
-          currentOver: 0, currentLocked: false, nextOver: 1 });
-      }
-      lastPredictionData = '';
-      loadPredictions();
-      if (currentUser) loadMyPredictions();
-      try {
-        const response = await fetch('/api/matches/demo');
-        if (response.ok) {
-          const match = await response.json();
-          // A snapshot can be ahead of the feed. Keep replay cursor independent.
-          if (match.seq < displayedSeq) return;
-          displayMatchState(match.seq, match.innings, match.score);
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Krikbuzz Live · Simulated demo</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    colors: {
+                        navy: {
+                            950: '#060d18',
+                            900: '#091322',
+                            800: '#0f1d33',
+                            700: '#162844',
+                            600: '#1e293b',
+                        },
+                        brand: {
+                            blue: '#2563eb',
+                            light: '#3b82f6',
+                            live: '#ef4444',
+                        }
+                    }
+                }
+            }
         }
-      } catch { /* The next delivery will refresh the score. */ }
-    }
-  };
-  socket.onclose = () => {
-    el('status').textContent = 'Reconnecting';
-    setTimeout(connect, 1500);
-  };
-  socket.onerror = () => socket.close();
-}
-restoreSession();
-refresh().then(connect);
-loadPredictions();
-setInterval(() => { loadPredictions(); if (currentUser) loadMyPredictions(); }, 15000);
-async function loadCommentary() {
-  if(document.hidden) return;
-  const list=el('saved-commentary');
-  try {
-    const response=await fetch('/api/matches/demo/commentary');
-    if(!response.ok) throw Error();
-    const {commentary}=await response.json();
-    const fingerprint=JSON.stringify(commentary);
-    if(fingerprint===lastCommentaryData) return;
-    lastCommentaryData=fingerprint;
-    list.replaceChildren();
-    if(!commentary.length) list.textContent='Commentary is not available yet.';
-    for(const item of commentary) {
-      const row=document.createElement('li');
-      row.textContent='Ball #'+item.seq+' · '+item.text+' · '+(item.source==='ai-generated'?'AI-generated':item.source==='ai-selected'?'AI-selected':'Factual');
-      list.append(row);
-    }
-  } catch { lastCommentaryData=''; list.textContent='Commentary unavailable. Retrying…'; }
-}
-loadCommentary();
-setInterval(loadCommentary,5000);
-</script>
-</main></body></html>
+    </script>
+    <style>
+        body {
+            background-color: #091322;
+            color: #f8fafc;
+            font-family: 'Inter', system-ui, sans-serif;
+        }
+        /* Custom subtle scrollbar for ball-by-ball and chat */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #091322;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
+        /* Scoreboard pitch stripe & subtle stadium sheen */
+        .scoreboard-bg {
+            background: radial-gradient(circle at 50% 0%, #1d4ed8 0%, #0f1d33 55%, #091322 100%);
+        }
+        .pitch-stripe {
+            background: linear-gradient(90deg, #1b4332 0%, #2d6a4f 50%, #1b4332 100%);
+            border-top: 1px solid rgba(255,255,255,0.12);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-40 bg-[#060d18]/95 backdrop-blur-md border-b border-slate-800/80">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            
+            <!-- Left: Brand Logo -->
+            <div class="flex items-center gap-3 shrink-0">
+                <a href="#" class="flex items-center gap-2.5 group">
+                    <!-- Stylized Cricket Batsman Icon -->
+                    <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center shadow-lg shadow-blue-900/40 border border-blue-400/20">
+                        <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14.5 3.5l6 6L9 21H3v-6L14.5 3.5z" />
+                            <path d="M12 6l6 6" />
+                            <circle cx="5" cy="5" r="2" fill="#38bdf8" stroke="none" />
+                        </svg>
+                    </div>
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:gap-2">
+                        <span class="text-lg sm:text-xl font-extrabold tracking-tight italic">
+                            <span class="text-white">Krikbuzz</span>
+                            <span class="text-blue-400">Live</span>
+                        </span>
+                        <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/80">
+                            Simulated demo
+                        </span>
+                    </div>
+                </a>
+            </div>
+
+            <!-- Center: Navigation Tabs -->
+            <nav class="hidden md:flex items-center gap-2 h-full">
+                <button onclick="switchNavTab(this)" class="nav-tab relative h-full px-4 flex items-center gap-2 text-sm font-semibold text-blue-400 border-b-2 border-blue-500 transition-colors">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                        <path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z"/>
+                    </svg>
+                    Home
+                    <span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/30">Live</span>
+                </button>
+                <button onclick="switchNavTab(this)" class="nav-tab relative h-full px-4 flex items-center gap-2 text-sm font-medium text-slate-400 hover:text-slate-200 border-b-2 border-transparent transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                    Matches
+                </button>
+            </nav>
+
+            <!-- Right: Actions & Live Pill -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button onclick="showToast('Leaderboard opens with ranked prediction points (Demo).')" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-[#0f1d33] hover:bg-slate-800 border border-slate-700/80 transition-colors">
+                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                    </svg>
+                    Leaderboard
+                </button>
+                <button onclick="focusAuthCard()" id="navAccountBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-[#0f1d33] hover:bg-slate-800 border border-slate-700/80 transition-colors">
+                    Account
+                </button>
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[11px] font-bold tracking-wide shadow-md shadow-red-600/30">
+                    <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+                    LIVE
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+        
+        <!-- Asymmetric Two-Column Grid (~65% Left / ~35% Right on desktop) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- LEFT COLUMN (Main Area: 8 cols / ~66%) -->
+            <div class="lg:col-span-8 flex flex-col gap-6">
+
+                <!-- 1. Simulated Match Scoreboard Card -->
+                <section class="rounded-2xl overflow-hidden border border-slate-700/70 shadow-2xl shadow-black/40 scoreboard-bg">
+                    <div class="px-6 py-10 sm:py-12 text-center relative">
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-950/60 border border-blue-400/20 text-xs font-medium text-blue-200 mb-3">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                            <span id="matchInningsBadge">Simulated T20 · Innings 1</span>
+                        </div>
+                        <div id="matchScore" class="text-5xl sm:text-6xl font-extrabold tracking-tight text-white drop-shadow-md my-1">
+                            0/0
+                        </div>
+                        <p class="text-sm sm:text-base font-medium text-slate-300 mt-2">
+                            <span id="matchOvers">0.0 overs</span> · <span id="matchRunRate" class="text-blue-300 font-semibold">RR 0</span>
+                        </p>
+                    </div>
+                    <!-- Green Pitch Accent Stripe -->
+                    <div class="pitch-stripe h-12 sm:h-14 w-full flex items-center justify-between px-6">
+                        <span id="matchBatters" class="text-xs font-medium text-emerald-100/90">Waiting for first delivery...</span>
+                        <span id="matchTarget" class="text-xs font-semibold text-emerald-200/80 bg-black/25 px-2.5 py-1 rounded-md">Target: Simulated</span>
+                    </div>
+                </section>
+
+                <!-- 2. Over Predictions Box -->
+                <section class="bg-[#0f1d33] rounded-2xl border border-slate-800 p-5 sm:p-6 shadow-xl">
+                    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 mb-4">
+                        <div>
+                            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                                <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <circle cx="12" cy="12" r="9" />
+                                    <circle cx="12" cy="12" r="4" />
+                                </svg>
+                                Over predictions
+                            </h2>
+                            <p class="text-xs sm:text-sm text-slate-400 mt-1 leading-relaxed">
+                                Simulated match · Buckets are 0–5, 6–10 and 11+ runs. Correct picks earn <span class="text-slate-200 font-medium">10 points</span>, adjacent picks earn <span class="text-slate-200 font-medium">3</span>.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Status Line -->
+                    <div class="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-[#091322] border border-slate-800 text-xs font-medium text-blue-300 mb-4">
+                        <span>Innings 1</span>
+                        <span class="text-slate-600">·</span>
+                        <span>Over 17</span>
+                        <span class="text-slate-600">·</span>
+                        <span class="text-emerald-400">Current over open</span>
+                        <span class="text-slate-600">·</span>
+                        <span>Next over 18</span>
+                    </div>
+
+                    <!-- Interactive Bucket Buttons -->
+                    <div class="grid grid-cols-3 gap-3 mb-4">
+                        <button onclick="selectBucket('0–5')" class="bucket-btn py-3 px-4 rounded-xl bg-[#091322] hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500 text-sm sm:text-base font-bold text-white transition-all active:scale-95">
+                            0–5
+                        </button>
+                        <button onclick="selectBucket('6–10')" class="bucket-btn py-3 px-4 rounded-xl bg-[#091322] hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500 text-sm sm:text-base font-bold text-white transition-all active:scale-95">
+                            6–10
+                        </button>
+                        <button onclick="selectBucket('11+')" class="bucket-btn py-3 px-4 rounded-xl bg-[#091322] hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500 text-sm sm:text-base font-bold text-white transition-all active:scale-95">
+                            11+
+                        </button>
+                    </div>
+
+                    <!-- Recorded Predictions Status -->
+                    <div id="predictionsList" class="text-sm text-slate-300 bg-[#091322]/60 rounded-xl border border-slate-800/80 p-3.5 mb-2.5">
+                        <p class="text-slate-400">- No predictions recorded yet.</p>
+                    </div>
+                    <p id="predictionsHelper" class="text-xs text-slate-400">
+                        Sign in on the right to submit personal over predictions and track points.
+                    </p>
+                </section>
+
+                <!-- 3. Fan Chat Box -->
+                <section class="bg-[#0f1d33] rounded-2xl border border-slate-800 p-5 sm:p-6 shadow-xl">
+                    <div class="flex items-center justify-between mb-1">
+                        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                            <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                            </svg>
+                            Fan chat
+                        </h2>
+                        <span class="text-[11px] font-medium text-slate-400 bg-[#091322] px-2.5 py-0.5 rounded-full border border-slate-800" id="chatCountBadge">0 messages</span>
+                    </div>
+                    <p id="chatHelper" class="text-xs text-slate-400 mb-3">
+                        Sign in on the right to post in fan chat.
+                    </p>
+
+                    <!-- Messages Container -->
+                    <div id="chatMessages" class="min-h-[100px] max-h-56 overflow-y-auto rounded-xl bg-[#091322]/70 border border-slate-800 p-3.5 mb-3 flex flex-col gap-2">
+                        <p class="text-sm text-slate-400">No messages yet.</p>
+                        <p class="text-xs text-slate-500">- No messages yet.</p>
+                    </div>
+
+                    <!-- Chat Input Form -->
+                    <form id="chatForm" onsubmit="handleChatSubmit(event)" class="flex items-center gap-2">
+                        <input
+                            type="text"
+                            id="chatInput"
+                            placeholder="Sign in to join the conversation..."
+                            disabled
+                            class="flex-1 bg-[#091322] border border-slate-700/80 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        />
+                        <button
+                            type="submit"
+                            id="chatSendBtn"
+                            disabled
+                            class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                        >
+                            Send
+                        </button>
+                    </form>
+                </section>
+
+                <!-- 4. Ask the Match (AI) Box -->
+                <section class="bg-[#0f1d33] rounded-2xl border border-slate-800 p-5 sm:p-6 shadow-xl">
+                    <div class="flex items-start gap-3 mb-4">
+                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-900/30 shrink-0">
+                            <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12 2L14.4 8.6L21 11L14.4 13.4L12 20L9.6 13.4L3 11L9.6 8.6L12 2Z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h2 class="text-lg font-bold text-white">Ask the Match (AI)</h2>
+                            <p class="text-xs sm:text-sm text-slate-400">Ask about the recorded demo scorecard.</p>
+                        </div>
+                    </div>
+
+                    <form onsubmit="handleAiAsk(event)" class="flex flex-col sm:flex-row gap-2.5">
+                        <div class="flex-1 flex flex-col">
+                            <label for="aiQuestion" class="sr-only">Question</label>
+                            <input
+                                type="text"
+                                id="aiQuestion"
+                                placeholder="Who is the top scorer?"
+                                class="w-full bg-[#091322] border border-slate-700/90 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors"
+                            />
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button
+                                type="submit"
+                                class="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-[#162844] hover:bg-blue-600 border border-slate-700 hover:border-blue-500 text-sm font-semibold text-white transition-colors"
+                            >
+                                Ask
+                            </button>
+                            <button
+                                type="button"
+                                onclick="handleVoiceMock()"
+                                class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#091322] hover:bg-slate-800 border border-slate-700 text-sm font-medium text-slate-200 transition-colors"
+                            >
+                                <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/>
+                                </svg>
+                                Voice
+                            </button>
+                        </div>
+                    </form>
+
+                    <!-- AI Response Area -->
+                    <div id="aiResponseBox" class="hidden mt-4 rounded-xl bg-[#091322] border border-blue-500/30 p-4 text-sm text-slate-200 leading-relaxed">
+                        <div class="flex items-center gap-2 text-xs font-semibold text-blue-400 mb-1.5">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12 2L14.4 8.6L21 11L14.4 13.4L12 20L9.6 13.4L3 11L9.6 8.6L12 2Z" />
+                            </svg>
+                            AI Match Analyst
+                        </div>
+                        <p id="aiResponseText"></p>
+                    </div>
+                </section>
+
+            </div>
+
+            <!-- RIGHT COLUMN (Sidebar: 4 cols / ~34%) -->
+            <div class="lg:col-span-4 flex flex-col gap-6">
+
+                <!-- 1. Auth Card (Login / Create Account / Profile) -->
+                <section id="authCard" class="bg-[#0f1d33] rounded-2xl border border-slate-800 p-5 shadow-xl">
+                    
+                    <!-- Logged Out View -->
+                    <div id="authLoggedOut">
+                        <!-- Mode Toggle Tabs -->
+                        <div class="flex items-center gap-2 mb-4">
+                            <button
+                                id="tabSignIn"
+                                onclick="setAuthMode('signin')"
+                                class="flex-1 py-2 px-3 rounded-lg text-sm font-semibold bg-blue-600 text-white transition-colors"
+                            >
+                                Sign in
+                            </button>
+                            <button
+                                id="tabCreate"
+                                onclick="setAuthMode('create')"
+                                class="flex-1 py-2 px-3 rounded-lg text-sm font-semibold bg-[#091322] text-slate-300 border border-slate-700 hover:bg-slate-800 transition-colors"
+                            >
+                                Create account
+                            </button>
+                        </div>
+
+                        <p id="authSubtitle" class="text-xs text-slate-400 mb-4">
+                            Sign in to submit over predictions and chat messages.
+                        </p>
+
+                        <form onsubmit="handleAuthSubmit(event)" class="flex flex-col gap-3">
+                            <div>
+                                <label for="authEmail" class="block text-xs font-medium text-slate-300 mb-1">Email</label>
+                                <input
+                                    type="email"
+                                    id="authEmail"
+                                    required
+                                    placeholder="fan@krikbuzz.live"
+                                    class="w-full bg-[#091322] border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+                                />
+                            </div>
+                            <div>
+                                <label for="authPassword" class="block text-xs font-medium text-slate-300 mb-1">Password</label>
+                                <input
+                                    type="password"
+                                    id="authPassword"
+                                    required
+                                    placeholder="••••••••"
+                                    class="w-full bg-[#091322] border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                id="authSubmitBtn"
+                                class="w-full mt-1 py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold shadow-lg shadow-blue-900/30 transition-colors"
+                            >
+                                Sign in
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Logged In Profile View -->
+                    <div id="authLoggedIn" class="hidden">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center font-bold text-white text-sm" id="userAvatar">
+                                    F
+                                </div>
+                                <div class="overflow-hidden">
+                                    <p class="text-sm font-bold text-white truncate" id="userEmailDisplay">fan@krikbuzz.live</p>
+                                    <p class="text-xs text-emerald-400 font-medium">Active · Demo Profile</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5 my-4">
+                            <div class="bg-[#091322] rounded-xl p-3 border border-slate-800">
+                                <p class="text-[11px] text-slate-400">Points</p>
+                                <p class="text-xl font-bold text-amber-400" id="userPoints">0</p>
+                            </div>
+                            <div class="bg-[#091322] rounded-xl p-3 border border-slate-800">
+                                <p class="text-[11px] text-slate-400">Picks</p>
+                                <p class="text-xl font-bold text-blue-400" id="userPicksCount">0</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button onclick="showToast('Profile update saved for demo session.')" class="flex-1 py-2 px-3 rounded-lg bg-[#162844] hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 transition-colors">
+                                Update profile
+                            </button>
+                            <button onclick="handleSignOut()" class="flex-1 py-2 px-3 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-xs font-semibold text-red-400 border border-red-500/20 transition-colors">
+                                Sign out
+                            </button>
+                        </div>
+                    </div>
+
+                </section>
+
+                <!-- 2. Ball by Ball Commentary Card -->
+                <section class="bg-[#0f1d33] rounded-2xl border border-slate-800 shadow-xl overflow-hidden flex flex-col">
+                    <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                        <h2 class="text-lg font-bold text-white">Ball by ball</h2>
+                        <span class="text-xs font-medium text-blue-400 bg-blue-500/10 px-2.5 py-0.5 rounded-full border border-blue-500/20">
+                            Latest 11 balls
+                        </span>
+                    </div>
+
+                    <!-- Scrollable Timeline -->
+                    <div class="p-4 max-h-[520px] overflow-y-auto">
+                        <div id="ballByBallList" class="relative border-l-2 border-blue-500/60 ml-2 pl-4 flex flex-col gap-3">
+                            <!-- Populated by JS -->
+                        </div>
+                    </div>
+                </section>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- Toast Notification Banner -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white shadow-2xl opacity-0 pointer-events-none transition-all duration-300 translate-y-2">
+        Notification
+    </div>
+
+    <script>
+        // Live Ball by Ball State
+        let deliveries = [];
+        let lastSeq = 0;
+        let ws = null;
+        let reconnectTimer = null;
+
+        // App State
+        let currentUser = null;
+        let authMode = 'signin';
+        let predictions = [];
+        let chatMessages = [];
+        let toastTimer = null;
+
+        // Render Ball by Ball List with color-coded badges
+        function renderBallByBall() {
+            const container = document.getElementById('ballByBallList');
+            const latest = deliveries.slice(-11).reverse();
+            if (!latest.length) {
+                container.innerHTML = '<p class="text-sm text-slate-400">Waiting for deliveries...</p>';
+                return;
+            }
+            container.innerHTML = latest.map(d => {
+                const runs = Number(d.runs ?? 0);
+                const isWicket = Boolean(d.wicket);
+                let badgeClass = 'bg-slate-800 text-slate-300 border-slate-700';
+                let badgeText = `${runs} runs`;
+                if (isWicket) {
+                    badgeClass = 'bg-red-500/20 text-red-300 border-red-500/30';
+                    badgeText = 'WICKET';
+                } else if (runs === 4) {
+                    badgeClass = 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30';
+                } else if (runs === 6) {
+                    badgeClass = 'bg-purple-500/20 text-purple-300 border-purple-500/30';
+                } else if (runs === 0) {
+                    badgeClass = 'bg-slate-800/80 text-slate-500 border-slate-700/60';
+                } else if (runs >= 1) {
+                    badgeClass = 'bg-blue-500/15 text-blue-300 border-blue-500/25';
+                }
+
+                return `
+                    <div class="relative flex items-center justify-between gap-3 py-2.5 px-3 rounded-xl bg-[#091322]/70 hover:bg-[#091322] border border-slate-800/80 transition-colors">
+                        <span class="absolute -left-[22px] w-2.5 h-2.5 rounded-full ${isWicket ? 'bg-red-400' : runs === 6 ? 'bg-purple-400' : runs === 4 ? 'bg-cyan-400' : 'bg-blue-500'} ring-4 ring-[#0f1d33]"></span>
+                        <div class="text-sm text-slate-200 leading-snug">
+                            <span class="font-semibold text-white">Ball ${d.seq}</span>
+                            <span class="text-slate-500 mx-1">·</span>
+                            <span class="text-slate-300">${escapeHtml(d.batsman || d.batter || 'Batter')}</span>
+                        </div>
+                        <span class="shrink-0 text-xs font-bold px-2.5 py-1 rounded-lg border ${badgeClass}">
+                            ${badgeText}
+                        </span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function updateScoreboard(state) {
+            if (!state) return;
+            const score = state.score || {};
+            const runs = score.runs ?? 0;
+            const wickets = score.wickets ?? 0;
+            const legalBalls = score.legalBalls ?? 0;
+            const overs = score.overs ?? `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+            const rr = score.runRate ?? (legalBalls ? Number((runs * 6 / legalBalls).toFixed(2)) : 0);
+
+            document.getElementById('matchInningsBadge').textContent = `Simulated T20 · Innings ${state.innings ?? 1}`;
+            document.getElementById('matchScore').textContent = `${runs}/${wickets}`;
+            document.getElementById('matchOvers').textContent = `${overs} overs`;
+            document.getElementById('matchRunRate').textContent = `RR ${rr}`;
+            if (state.target) {
+                document.getElementById('matchTarget').textContent = `Target: ${state.target}`;
+            }
+        }
+
+        async function loadInitialDemo() {
+            try {
+                const [matchRes, ballsRes] = await Promise.all([
+                    fetch('/api/matches/demo'),
+                    fetch('/api/matches/demo/balls?since=0')
+                ]);
+                if (matchRes.ok) {
+                    const match = await matchRes.json();
+                    updateScoreboard(match);
+                }
+                if (ballsRes.ok) {
+                    const data = await ballsRes.json();
+                    deliveries = Array.isArray(data.balls) ? data.balls : [];
+                    if (deliveries.length) {
+                        lastSeq = deliveries[deliveries.length - 1].seq;
+                        const last = deliveries[deliveries.length - 1];
+                        document.getElementById('matchBatters').textContent = `${last.batsman || 'Batter'} vs ${last.bowler || 'Bowler'}`;
+                    }
+                    renderBallByBall();
+                }
+            } catch {}
+            connectDemoWs();
+        }
+
+        function connectDemoWs() {
+            if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+            const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${proto}//${location.host}/ws?matchId=demo&since=${lastSeq}`);
+            ws.onmessage = event => {
+                try {
+                    const msg = JSON.parse(event.data);
+                    if (msg.type === 'ball' && msg.seq > lastSeq) {
+                        lastSeq = msg.seq;
+                        deliveries.push(msg);
+                        if (deliveries.length > 50) deliveries.shift();
+                        updateScoreboard({ innings: msg.innings, score: msg.score, target: msg.target });
+                        document.getElementById('matchBatters').textContent = `${msg.batsman || 'Batter'} vs ${msg.bowler || 'Bowler'}`;
+                        renderBallByBall();
+                    }
+                } catch {}
+            };
+            ws.onclose = () => {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = setTimeout(connectDemoWs, 2000);
+            };
+        }
+
+        // Auth Mode Toggle
+        function setAuthMode(mode) {
+            authMode = mode;
+            const tabSignIn = document.getElementById('tabSignIn');
+            const tabCreate = document.getElementById('tabCreate');
+            const submitBtn = document.getElementById('authSubmitBtn');
+            const subtitle = document.getElementById('authSubtitle');
+
+            if (mode === 'signin') {
+                tabSignIn.className = 'flex-1 py-2 px-3 rounded-lg text-sm font-semibold bg-blue-600 text-white transition-colors';
+                tabCreate.className = 'flex-1 py-2 px-3 rounded-lg text-sm font-semibold bg-[#091322] text-slate-300 border border-slate-700 hover:bg-slate-800 transition-colors';
+                submitBtn.textContent = 'Sign in';
+                subtitle.textContent = 'Sign in to submit over predictions and chat messages.';
+            } else {
+                tabCreate.className = 'flex-1 py-2 px-3 rounded-lg text-sm font-semibold bg-blue-600 text-white transition-colors';
+                tabSignIn.className = 'flex-1 py-2 px-3 rounded-lg text-sm font-semibold bg-[#091322] text-slate-300 border border-slate-700 hover:bg-slate-800 transition-colors';
+                submitBtn.textContent = 'Create account';
+                subtitle.textContent = 'Create a demo account to unlock predictions and fan chat.';
+            }
+        }
+
+        // Handle Sign In / Create Account
+        function handleAuthSubmit(e) {
+            e.preventDefault();
+            const email = document.getElementById('authEmail').value.trim();
+            if (!email) return;
+
+            currentUser = {
+                email,
+                points: 0,
+            };
+
+            document.getElementById('authLoggedOut').classList.add('hidden');
+            document.getElementById('authLoggedIn').classList.remove('hidden');
+            document.getElementById('userEmailDisplay').textContent = email;
+            document.getElementById('userAvatar').textContent = email.charAt(0).toUpperCase();
+            document.getElementById('navAccountBtn').textContent = email.split('@')[0];
+
+            // Unlock Fan Chat
+            document.getElementById('chatInput').disabled = false;
+            document.getElementById('chatInput').placeholder = 'Write a message to fan chat...';
+            document.getElementById('chatSendBtn').disabled = false;
+            document.getElementById('chatHelper').textContent = `Posting as ${email}`;
+            document.getElementById('predictionsHelper').textContent = `Signed in as ${email}. Pick a run bucket for Over 18 above.`;
+
+            showToast(authMode === 'signin' ? 'Signed in successfully!' : 'Demo account created & signed in!');
+        }
+
+        // Handle Sign Out
+        function handleSignOut() {
+            currentUser = null;
+            document.getElementById('authLoggedIn').classList.add('hidden');
+            document.getElementById('authLoggedOut').classList.remove('hidden');
+            document.getElementById('navAccountBtn').textContent = 'Account';
+
+            document.getElementById('chatInput').disabled = true;
+            document.getElementById('chatInput').placeholder = 'Sign in to join the conversation...';
+            document.getElementById('chatSendBtn').disabled = true;
+            document.getElementById('chatHelper').textContent = 'Sign in on the right to post in fan chat.';
+            document.getElementById('predictionsHelper').textContent = 'Sign in on the right to submit personal over predictions and track points.';
+
+            showToast('Signed out.');
+        }
+
+        function focusAuthCard() {
+            document.getElementById('authCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const emailInput = document.getElementById('authEmail');
+            if (!currentUser && emailInput) emailInput.focus();
+        }
+
+        // Over Predictions
+        function selectBucket(bucket) {
+            if (!currentUser) {
+                showToast('Please sign in on the right to submit a prediction.');
+                focusAuthCard();
+                return;
+            }
+            const existingIndex = predictions.findIndex(p => p.over === 18);
+            if (existingIndex >= 0) {
+                predictions[existingIndex].bucket = bucket;
+            } else {
+                predictions.unshift({ over: 18, bucket });
+            }
+
+            const list = document.getElementById('predictionsList');
+            list.innerHTML = predictions.map(p => `
+                <div class="flex items-center justify-between text-sm">
+                    <span class="text-slate-200 font-medium">Over ${p.over} prediction:</span>
+                    <span class="px-2.5 py-0.5 rounded-md bg-blue-600/20 text-blue-300 border border-blue-500/30 font-bold">${p.bucket} runs</span>
+                </div>
+            `).join('');
+
+            document.getElementById('userPicksCount').textContent = predictions.length;
+            showToast(`Recorded prediction: ${bucket} runs for Over 18!`);
+        }
+
+        // Fan Chat
+        function handleChatSubmit(e) {
+            e.preventDefault();
+            if (!currentUser) return;
+            const input = document.getElementById('chatInput');
+            const text = input.value.trim();
+            if (!text) return;
+
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            chatMessages.push({ user: currentUser.email.split('@')[0], text, time });
+            input.value = '';
+
+            const container = document.getElementById('chatMessages');
+            container.innerHTML = chatMessages.map(m => `
+                <div class="bg-[#0f1d33] border border-slate-800 rounded-lg px-3 py-2">
+                    <div class="flex items-center justify-between text-[11px] mb-0.5">
+                        <span class="font-bold text-blue-400">${escapeHtml(m.user)}</span>
+                        <span class="text-slate-500">${m.time}</span>
+                    </div>
+                    <p class="text-sm text-slate-200">${escapeHtml(m.text)}</p>
+                </div>
+            `).join('');
+            container.scrollTop = container.scrollHeight;
+            document.getElementById('chatCountBadge').textContent = `${chatMessages.length} ${chatMessages.length === 1 ? 'message' : 'messages'}`;
+        }
+
+        // Ask the Match (AI)
+        function handleAiAsk(e) {
+            e.preventDefault();
+            const q = document.getElementById('aiQuestion').value.trim().toLowerCase();
+            if (!q) {
+                showToast('Please enter a question about the match.');
+                return;
+            }
+
+            let answer = 'In this simulated T20 match, the score is 39/0 after 2.3 overs with a run rate of 15.6. Dev Mehta is dominating the strike with 29 runs from balls 7–15.';
+            if (q.includes('top') || q.includes('scorer') || q.includes('dev')) {
+                answer = 'Dev Mehta is the top scorer in the recorded demo feed with 29 runs from his last 9 deliveries (including five 4s and one 6).';
+            } else if (q.includes('arjun')) {
+                answer = 'Arjun Rao has scored 6 runs in the recorded demo feed (Ball 5: 2 runs, Ball 6: 4 runs).';
+            } else if (q.includes('rate') || q.includes('rr') || q.includes('score')) {
+                answer = 'The current score is 39/0 after 2.3 overs, giving a strong run rate (RR) of 15.6.';
+            } else if (q.includes('six') || q.includes('6')) {
+                answer = 'There has been 1 six recorded in the feed: Ball 9 by Dev Mehta (6 runs).';
+            }
+
+            document.getElementById('aiResponseText').textContent = answer;
+            document.getElementById('aiResponseBox').classList.remove('hidden');
+        }
+
+        function handleVoiceMock() {
+            document.getElementById('aiQuestion').value = 'Who is the top scorer?';
+            showToast('Voice captured (demo). Click "Ask" to view AI answer.');
+        }
+
+        // Navigation Tab Switcher
+        function switchNavTab(btn) {
+            document.querySelectorAll('.nav-tab').forEach(tab => {
+                tab.classList.remove('text-blue-400', 'border-blue-500');
+                tab.classList.add('text-slate-400', 'border-transparent');
+            });
+            btn.classList.add('text-blue-400', 'border-blue-500');
+            btn.classList.remove('text-slate-400', 'border-transparent');
+        }
+
+        // Toast Helper
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0', 'translate-y-2', 'pointer-events-none');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2', 'pointer-events-none');
+            }, 2600);
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        // Initialize
+        window.onload = function () {
+            loadInitialDemo();
+        };
+    </script>
+</body>
+</html>
