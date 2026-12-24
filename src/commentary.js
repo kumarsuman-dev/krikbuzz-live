@@ -65,7 +65,9 @@ export function validateCommentary(text, facts) {
   return groundedSentences(facts).includes(sentence) ? sentence : null;
 }
 
-export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY, fetcher = fetch, options = {}) {
+export function createCommentaryWorker(archive, key = process.env.GEMINI_API_KEY, fetcher = fetch, options = {}) {
+  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
   const queue = [];
   const durable = typeof archive.nextCommentaryJob === 'function';
   let running = false, stopping = false, finish, retry, cooldown=0;
@@ -100,10 +102,10 @@ export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY
         if (key && (summaryJob || allowed.length)) {
           let transient=false, delay=retryDelay * 2 ** (job.attempts ?? 0);
           try {
-            const response = await fetcher('https://api.openai.com/v1/chat/completions', {
+            const response = await fetcher(endpoint, {
               method:'POST', signal:AbortSignal.timeout(options.timeoutMs ?? 15000),
               headers:{authorization:'Bearer ' + key, 'content-type':'application/json'},
-              body:JSON.stringify({ model:process.env.OPENAI_MODEL || 'gpt-4o-mini',
+              body:JSON.stringify({ model,
                 response_format:{type:'json_object'}, messages:[
                   {role:'system',content:summaryJob
                     ? 'Order the supplied factual innings highlights by importance, keeping index 0 first. Return JSON with an order array containing every index once.'

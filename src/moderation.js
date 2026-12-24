@@ -90,8 +90,8 @@ export function checkLocalBlocklist(text, patterns = DEFAULT_LOCAL_BLOCKLIST) {
  *   to the local blocklist on unavailability.
  */
 export function createModerationService({
-  apiKey = process.env.OPENAI_API_KEY ?? '',
-  model = process.env.OPENAI_MODERATION_MODEL || 'omni-moderation-latest',
+  apiKey = process.env.GEMINI_API_KEY ?? '',
+  model = process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   mode = process.env.MODERATION_MODE ?? '',
   isProduction = process.env.NODE_ENV === 'production',
   fetcher = fetch,
@@ -102,7 +102,47 @@ export function createModerationService({
   const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
   const explicitLocalMode = typeof mode === 'string' && mode.trim().toLowerCase() === 'local';
 
+  async function callGeminiModeration(text) {
+    const response = await fetcher('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+      method: 'POST',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        authorization: 'Bearer ' + cleanKey,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: 'You are a chat moderator. Flag hate speech, slurs, harassment, threats, or severe abuse. Allow normal cricket banter. Return JSON {"flagged": true} or {"flagged": false}.' },
+          { role: 'user', content: text }
+        ]
+      })
+    });
+    if (!response.ok) {
+      throw new ModerationUnavailableError('Chat moderation service unavailable', {
+        reason: 'http_error', providerStatus: response.status
+      });
+    }
+    let payload;
+    try { payload = await response.json(); }
+    catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
+    let parsed;
+    try { parsed = JSON.parse(payload?.choices?.[0]?.message?.content ?? ''); }
+    catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
+    if (typeof parsed?.flagged !== 'boolean') {
+      throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' });
+    }
+    emitModerationLog(logger, 'info', 'provider_result', {
+      provider: 'gemini', outcome: parsed.flagged ? 'blocked' : 'allowed'
+    });
+    return parsed.flagged
+      ? { allowed: false, source: 'gemini', reason: 'Message rejected by moderation' }
+      : { allowed: true, source: 'gemini' };
+  }
+
   async function callOpenAiModeration(text) {
+    return callGeminiModeration(text);
     const response = await fetcher('https://api.openai.com/v1/moderations', {
       method: 'POST',
       signal: AbortSignal.timeout(timeoutMs),

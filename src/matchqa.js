@@ -346,12 +346,13 @@ export function validateGeneratedMatchAnswer(generated, groundedAnswer) {
 }
 
 export function createMatchAnswerService({
-  apiKey = process.env.OPENAI_API_KEY ?? '',
-  model = process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  apiKey = process.env.GEMINI_API_KEY ?? '',
+  model = process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   fetcher = fetch,
   timeoutMs = 8000,
   logger = console
 } = {}) {
+  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
   return {
     async answer(match, question) {
       const fallback = answerMatchQuestion(match, question);
@@ -369,7 +370,7 @@ export function createMatchAnswerService({
         supportedAnswer: fallback.answer
       };
       try {
-        const response = await fetcher('https://api.openai.com/v1/chat/completions', {
+        const response = await fetcher(endpoint, {
           method: 'POST',
           signal: AbortSignal.timeout(timeoutMs),
           headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json' },
