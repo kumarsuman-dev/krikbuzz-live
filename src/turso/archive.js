@@ -172,7 +172,10 @@ export async function openTursoScoreArchive({ client, env = process.env } = {}) 
     },
     snapshots: () => [...snapshots.values()].map(value => structuredClone(value)),
     snapshotTime: id => times.get(id) ?? null,
-    snapshot: id => snapshots.has(id) ? structuredClone(snapshots.get(id)) : null,
+    snapshot: id => {
+      const val = snapshots.get(id) ?? snapshots.get(String(id)) ?? snapshots.get(Number(id));
+      return val ? structuredClone(val) : null;
+    },
     lastEvent: id => eventLists.get(key(id))?.at(-1)?.seq ?? 0,
     async latestEventAsync(id) {
       const row = await getTursoRow(db, 'SELECT COALESCE(MAX(seq), 0) AS seq FROM provider_events WHERE fixture_id = ?', [key(id)]);
