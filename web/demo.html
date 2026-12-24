@@ -7,90 +7,114 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <title>Krikbuzz Live</title>
 <style>
-:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef5ff;background:#071321;color-scheme:dark;--line:#263e5c;--muted:#b2c5df;--blue:#39aaff}
-*{box-sizing:border-box}body{margin:0}main{max-width:1536px;margin:auto;padding:22px 26px;display:grid;grid-template-columns:minmax(320px,.82fr) minmax(380px,1.18fr);gap:18px;align-items:start}
-header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line)}
-h1{font-size:clamp(1.3rem,2.5vw,2rem);margin:0;font-style:italic;letter-spacing:-.05em}h2{font-size:1.3rem;margin:0 0 14px}a{color:var(--blue)}a:focus-visible,button:focus-visible{outline:3px solid #65c2ff;outline-offset:3px}
-section{background:linear-gradient(135deg,#12223a,#0e1c30);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}
-.demo-score{grid-column:1;grid-row:3;min-height:330px;display:flex;flex-direction:column;justify-content:center;text-align:center;background:radial-gradient(ellipse at 15% 0%,#195da4,transparent 48%),linear-gradient(180deg,#0c315c 0%,#102c49 75%,#254c37 75%);border-color:#285589;padding:28px}
-.demo-score .score{margin:12px 0 4px}.demo-feed,.demo-predictions,.demo-chat,.demo-ask{grid-column:2;grid-row:auto}.demo-predictions{background:linear-gradient(130deg,#291775,#171a43);border-color:#5745aa}.demo-ask{background:linear-gradient(120deg,#172a50,#131e39)}
-.label{color:var(--muted);font-size:.9rem}.score{font-size:clamp(3rem,7vw,5rem);font-weight:800;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.live{color:#fff;background:#df293c;border-radius:99px;padding:5px 12px;font-weight:700}
-li{padding:12px 0;border-bottom:1px solid var(--line);list-style:none}ul{padding:0;margin:0}.demo-feed ul,.demo-chat ul{border-left:2px solid #279fff;padding-left:16px}
-button{background:#187bc5;color:#fff;border:1px solid #438fce;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}button:disabled{opacity:.6;cursor:not-allowed}.demo-footer{grid-column:1/-1}
-button,.demo-footer a,input,select{min-height:44px}.demo-footer a{display:inline-flex;align-items:center;padding:0 4px}
-input,select{padding:10px 12px;border:1px solid #395679;border-radius:8px;background:#0b192c;color:#eef5ff;font:inherit;max-width:100%}
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef5ff;background:#071321;color-scheme:dark;--line:#263e5c;--muted:#b2c5df;--blue:#39aaff;--panel:#101f35}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -15%,#112b4c 0,transparent 45%),#071321}
+main{max-width:1536px;margin:auto;padding:20px 26px 30px;display:grid;gap:18px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:4px 2px 16px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:11px;color:#eef5ff;text-decoration:none}.brand-mark{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;background:linear-gradient(145deg,#218fe0,#164c89);border:1px solid #5db9ff55;box-shadow:0 8px 24px #00539a40;font-size:1.25rem}.brand-copy{display:grid;gap:2px}.brand-name{font-size:clamp(1.2rem,2.3vw,1.55rem);font-weight:850;font-style:italic;letter-spacing:-.055em}.brand-name span{color:#51b9ff}.brand-tag{color:#91a8c7;font-size:.72rem;font-weight:650;letter-spacing:.04em}
+.header-actions,.header-nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.header-nav a,.header-actions a{min-height:40px;display:inline-flex;align-items:center;gap:7px;padding:0 13px;border-radius:10px;border:1px solid #294568;background:#0d1c30;color:#c6d7eb;text-decoration:none;font-size:.88rem;font-weight:650}.header-nav a:hover,.header-actions a:hover{background:#152b47;color:#fff}.header-actions .live{color:#fff;background:#d82942;border-color:#f45d70}
+.layout{display:grid;grid-template-columns:minmax(300px,.82fr) minmax(420px,1.18fr);gap:18px;align-items:start}.score-column,.demo-panels{display:flex;flex-direction:column;gap:16px;min-width:0}
+h1{font-size:1px;margin:0;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}h2{font-size:1.18rem;letter-spacing:-.025em;margin:0 0 13px}h3{font-size:1rem;margin:14px 0 8px}a{color:var(--blue)}a:focus-visible,button:focus-visible{outline:3px solid #65c2ff;outline-offset:3px}
+section{background:linear-gradient(140deg,#12223a,#0e1c30);border:1px solid var(--line);border-radius:16px;padding:19px;min-width:0;box-shadow:0 10px 26px #00000018}
+.demo-score{min-height:405px;display:flex;flex-direction:column;justify-content:center;text-align:center;position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 0%,#1a5b9b 0,transparent 56%),linear-gradient(180deg,#0c315c 0%,#102b48 76%,#183d35 76%,#214b38 100%);border-color:#285589;padding:28px 22px 0}
+.demo-score::before{content:"";position:absolute;inset:auto -8% 21% -8%;height:34%;opacity:.3;background:repeating-linear-gradient(168deg,transparent 0 15px,#7bc9ff 16px 18px,transparent 19px 30px);pointer-events:none}.score-head,.score,.score-details,.pitch{position:relative;z-index:1}.score-head{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap}.score-head .label{color:#c4d9f2}.score{margin:16px 0 4px}.score-details{font-size:1rem}.pitch{margin:28px -22px 0;padding:14px 20px;background:linear-gradient(90deg,#214c37,#316547 50%,#214c37);border-top:1px solid #9bd9ad35;color:#d8f5df;font-size:.84rem}
+.demo-feed,.demo-predictions,.demo-chat,.demo-ask,.demo-account{background:linear-gradient(135deg,#12223a,#0e1c30)}.demo-feed{padding:0;overflow:hidden}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 19px;border-bottom:1px solid var(--line)}.panel-head h2{margin:0}.panel-body{padding:16px 19px}.demo-predictions{background:linear-gradient(130deg,#291775,#171a43);border-color:#5745aa}.demo-ask{background:linear-gradient(120deg,#172a50,#131e39)}
+.label{color:var(--muted);font-size:.9rem}.score{font-size:clamp(3rem,7vw,5rem);font-weight:850;line-height:1.02;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.live{color:#fff;background:#df293c;border-radius:99px;padding:5px 12px;font-size:.76rem;font-weight:750;letter-spacing:.05em}
+li{padding:11px 0;border-bottom:1px solid var(--line);list-style:none}ul{padding:0;margin:0}.demo-feed ul,.demo-chat ul{border-left:2px solid #279fff;padding-left:14px}.demo-feed ul{max-height:260px;overflow:auto}.demo-chat ul{max-height:190px;overflow:auto}
+button{background:#187bc5;color:#fff;border:1px solid #438fce;border-radius:9px;padding:10px 15px;font:inherit;cursor:pointer;font-weight:650}button:hover:not(:disabled){filter:brightness(1.12)}button:disabled{opacity:.6;cursor:not-allowed}.demo-footer{display:flex;justify-content:flex-end;gap:20px;padding:0 2px}.demo-footer a{display:inline-flex;align-items:center;min-height:42px;padding:0 4px;font-weight:650}
+button,.demo-footer a,input,select{min-height:44px}input,select{padding:10px 12px;border:1px solid #395679;border-radius:9px;background:#0b192c;color:#eef5ff;font:inherit;max-width:100%}
 input:focus-visible,select:focus-visible{outline:3px solid #65c2ff;outline-offset:3px}
-.demo-account{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
-.auth-form,.inline-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
-.auth-form label,.inline-form label{display:grid;gap:4px;font-size:.85rem;color:var(--muted)}
-.auth-tabs{display:flex;gap:8px;margin-bottom:10px}.auth-tabs button[aria-pressed=true]{background:#224c78;border-color:#65c2ff}
-.role-badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#193659;border:1px solid #3b6694;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;margin-left:8px}
-.form-error{color:#ff9aa6;font-size:.9rem}.form-ok{color:#8ce99a;font-size:.9rem}[hidden]{display:none!important}
-.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.skip{position:absolute;top:-100px;left:10px;background:#65bfff;color:#071321;padding:10px;z-index:2}.skip:focus{top:8px}
-li,p{overflow-wrap:anywhere}
-@media(max-width:380px){main{padding:10px;gap:10px}section,.demo-score{padding:12px}.score{font-size:2.8rem}}
+.auth-form,.inline-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}.auth-form label,.inline-form label{display:grid;gap:5px;font-size:.85rem;color:var(--muted);flex:1 1 145px}.auth-form input,.inline-form input,.inline-form select{width:100%}.auth-tabs{display:flex;gap:8px;margin-bottom:10px}.auth-tabs button{flex:1;background:#0b192c;border-color:#365271}.auth-tabs button[aria-pressed=true]{background:#224c78;border-color:#65c2ff}.role-badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#193659;border:1px solid #3b6694;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;margin-left:8px}
+.form-error{color:#ff9aa6;font-size:.9rem}.form-ok{color:#8ce99a;font-size:.9rem}[hidden]{display:none!important}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.skip{position:absolute;top:-100px;left:10px;background:#65bfff;color:#071321;padding:10px;z-index:5}.skip:focus{top:8px}li,p{overflow-wrap:anywhere}
+@media(max-width:980px){main{padding:15px}.layout{grid-template-columns:minmax(0,1fr)}.demo-score{min-height:280px}.score-column{order:0}.demo-panels{order:1}.header-nav{order:3;width:100%}.header-actions{margin-left:auto}}
+@media(max-width:560px){main{padding:12px;gap:13px}.layout,.score-column,.demo-panels{gap:12px}header{gap:12px;padding-bottom:12px}.header-nav a,.header-actions a{padding:0 10px;font-size:.8rem}.brand-mark{width:37px;height:37px}.brand-tag{font-size:.66rem}section{padding:15px}.demo-feed{padding:0}.panel-head{padding:14px 15px}.panel-body{padding:13px 15px}.demo-score{min-height:245px;padding:23px 14px 0}.pitch{margin:20px -14px 0;padding:12px 10px}.demo-footer{justify-content:space-between;gap:10px;font-size:.86rem}.auth-form,.inline-form{align-items:stretch}.auth-form label,.inline-form label{flex-basis:100%}}
+@media(max-width:380px){main{padding:9px}.header-actions{gap:6px}.header-actions a{padding:0 8px}.brand-name{font-size:1.1rem}.score{font-size:2.8rem}.demo-footer{font-size:.8rem}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-@media(max-width:900px){main{grid-template-columns:minmax(0,1fr);padding:14px;gap:12px}header,.demo-score,.demo-feed,.demo-predictions,.demo-chat,.demo-ask,.demo-footer{grid-column:1;grid-row:auto}.demo-score{min-height:250px}section{padding:14px}}
 </style>
 </head>
 <body><a class="skip" href="#demo-main">Skip to content</a><main id="demo-main" tabindex="-1">
-<header><h1>Krikbuzz Live · Simulated demo</h1><span id="status" class="label" role="status">Connecting</span></header>
-<section class="demo-account" aria-label="Account">
-  <div id="account-summary" class="label">Sign in to submit over predictions and chat messages.</div>
-  <div id="account-signed-in" hidden>
-    <strong id="account-name"></strong><span id="account-role" class="role-badge"></span>
-    <button id="push-btn" type="button" hidden>Enable wicket alerts</button>
-    <button id="logout-btn" type="button">Sign out</button>
+<header>
+  <a class="brand" href="/" aria-label="Krikbuzz Live cricket centre">
+    <span class="brand-mark" aria-hidden="true">🏏</span>
+    <span class="brand-copy"><span class="brand-name">Krikbuzz <span>Live</span></span><span class="brand-tag">SIMULATED MATCH CENTRE</span></span>
+  </a>
+  <h1>Krikbuzz Live simulated demo</h1>
+  <nav class="header-nav" aria-label="Main navigation"><a href="/">Cricket centre</a><a href="/#leaderboard">Leaderboard</a></nav>
+  <div class="header-actions"><a class="live" href="#scoreboard"><span aria-hidden="true">●</span> LIVE</a><span id="status" class="label" role="status">Connecting</span></div>
+</header>
+<div class="layout">
+  <div class="score-column">
+    <section id="scoreboard" class="demo-score" aria-label="Live scoreboard">
+      <div class="score-head"><span class="live">● LIVE</span><span class="label">Simulated T20 · Innings <span id="innings">—</span></span></div>
+      <div class="score" id="score">—</div>
+      <div id="details" class="label score-details">Loading score</div>
+      <div class="pitch">Live demo scoreboard · updates as deliveries arrive</div>
+    </section>
+    <div id="score-announcement" class="sr-only" role="status" aria-atomic="true"></div>
   </div>
-  <div id="account-signed-out">
-    <div class="auth-tabs">
-      <button id="mode-login" type="button" aria-pressed="true">Sign in</button>
-      <button id="mode-signup" type="button" aria-pressed="false">Create account</button>
-    </div>
-    <form id="auth-form" class="auth-form">
-      <label id="auth-name-wrap" hidden>Name <input id="auth-name" type="text" autocomplete="name" minlength="2" maxlength="80"></label>
-      <label>Email <input id="auth-email" type="email" autocomplete="email" required></label>
-      <label>Password <input id="auth-password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
-      <button id="auth-submit" type="submit">Sign in</button>
-    </form>
-    <p id="auth-feedback" class="label" role="status"></p>
+  <div class="demo-panels">
+    <section class="demo-account" aria-label="Account">
+      <div id="account-summary" class="label">Sign in to submit over predictions and chat messages.</div>
+      <div id="account-signed-in" hidden>
+        <strong id="account-name"></strong><span id="account-role" class="role-badge"></span>
+        <button id="push-btn" type="button" hidden>Enable wicket alerts</button>
+        <button id="logout-btn" type="button">Sign out</button>
+      </div>
+      <div id="account-signed-out">
+        <div class="auth-tabs">
+          <button id="mode-login" type="button" aria-pressed="true">Sign in</button>
+          <button id="mode-signup" type="button" aria-pressed="false">Create account</button>
+        </div>
+        <form id="auth-form" class="auth-form">
+          <label id="auth-name-wrap" hidden>Name <input id="auth-name" type="text" autocomplete="name" minlength="2" maxlength="80"></label>
+          <label>Email <input id="auth-email" type="email" autocomplete="email" required></label>
+          <label>Password <input id="auth-password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
+          <button id="auth-submit" type="submit">Sign in</button>
+        </form>
+        <p id="auth-feedback" class="label" role="status"></p>
+      </div>
+    </section>
+    <section class="demo-feed">
+      <div class="panel-head"><h2>Ball by ball</h2><span class="label">Live feed</span></div>
+      <div class="panel-body"><ul id="feed"><li>Loading deliveries</li></ul><button id="retry" hidden>Retry</button>
+        <h3>Saved commentary</h3><ul id="saved-commentary"><li>Loading commentary…</li></ul>
+      </div>
+    </section>
+    <section class="demo-predictions" aria-labelledby="prediction-title"><h2 id="prediction-title">Over predictions</h2>
+      <p class="label">Simulated match · Buckets are 0–5, 6–10 and 11+ runs. Correct picks earn 10 points, adjacent picks earn 3.</p>
+      <p id="prediction-status" role="status">Loading prediction overview…</p>
+      <form id="prediction-form" class="inline-form" hidden>
+        <label>Innings <select id="pred-innings"><option value="1">1</option><option value="2">2</option></select></label>
+        <label>Over <select id="pred-over"></select></label>
+        <label>Runs bucket <select id="pred-bucket"><option value="0-5">0–5</option><option value="6-10">6–10</option><option value="11+">11+</option></select></label>
+        <button id="pred-submit" type="submit">Submit prediction</button>
+      </form>
+      <p id="pred-feedback" class="label" role="status"></p>
+      <ul id="prediction-rows"></ul>
+      <div id="my-predictions-wrap" hidden><h3>My predictions</h3><ul id="my-predictions"></ul></div>
+      <p id="prediction-guest-hint" class="label">Sign in above to submit personal over predictions and track points.</p>
+    </section>
+    <section class="demo-chat"><h2>Fan chat</h2><p id="chat-hint" class="label">Sign in above to post in fan chat.</p>
+      <form id="chat-form" class="inline-form" hidden>
+        <label>Message <input id="chat-input" type="text" maxlength="500" placeholder="Share your match reaction…" required></label>
+        <button id="chat-submit" type="submit">Send</button>
+      </form>
+      <p id="chat-feedback" class="label" role="status"></p>
+      <p id="chat-status" class="label" role="status">Loading chat history…</p><ul id="chat"><li>Loading messages</li></ul>
+    </section>
+    <section class="demo-ask" aria-labelledby="ask-title"><h2 id="ask-title">Ask the Match</h2>
+      <p class="label">Ask about the recorded demo scorecard.</p>
+      <form id="ask-form" class="inline-form">
+        <label>Question <input id="ask-input" type="text" maxlength="500" placeholder="What is the current score?" required></label>
+        <button id="ask-submit" type="submit">Ask</button>
+        <button id="ask-voice" type="button" aria-label="Ask by voice">Voice</button>
+      </form>
+      <p id="ask-snapshot" class="label" hidden></p>
+      <p id="ask-answer" class="label" role="status"></p>
+    </section>
   </div>
-</section>
-<section class="demo-score" aria-label="Live scoreboard"><div class="label">Simulated T20 · Innings <span id="innings">—</span></div><div class="score" id="score">—</div><div id="details" class="label">Loading score</div></section>
-<div id="score-announcement" class="sr-only" role="status" aria-atomic="true"></div>
-<section class="demo-feed"><h2>Ball by ball</h2><ul id="feed"><li>Loading deliveries</li></ul><button id="retry" hidden>Retry</button>
-<h2>Saved commentary</h2><ul id="saved-commentary"><li>Loading commentary…</li></ul></section>
-<section class="demo-predictions" aria-labelledby="prediction-title"><h2 id="prediction-title">Over predictions</h2>
-<p class="label">Simulated match · Buckets are 0–5, 6–10 and 11+ runs. Correct picks earn 10 points, adjacent picks earn 3.</p>
-<p id="prediction-status" role="status">Loading prediction overview…</p>
-<form id="prediction-form" class="inline-form" hidden>
-  <label>Innings <select id="pred-innings"><option value="1">1</option><option value="2">2</option></select></label>
-  <label>Over <select id="pred-over"></select></label>
-  <label>Runs bucket <select id="pred-bucket"><option value="0-5">0–5</option><option value="6-10">6–10</option><option value="11+">11+</option></select></label>
-  <button id="pred-submit" type="submit">Submit prediction</button>
-</form>
-<p id="pred-feedback" class="label" role="status"></p>
-<ul id="prediction-rows"></ul>
-<div id="my-predictions-wrap" hidden><h3>My predictions</h3><ul id="my-predictions"></ul></div>
-<p id="prediction-guest-hint" class="label">Sign in above to submit personal over predictions and track points.</p></section>
-<section class="demo-chat"><h2>Fan chat</h2><p id="chat-hint" class="label">Sign in above to post in fan chat.</p>
-<form id="chat-form" class="inline-form" hidden>
-  <label>Message <input id="chat-input" type="text" maxlength="500" placeholder="Share your match reaction…" required></label>
-  <button id="chat-submit" type="submit">Send</button>
-</form>
-<p id="chat-feedback" class="label" role="status"></p>
-<p id="chat-status" class="label" role="status">Loading chat history…</p><ul id="chat"><li>Loading messages</li></ul></section>
-<section class="demo-ask" aria-labelledby="ask-title"><h2 id="ask-title">Ask the Match</h2>
-<p class="label">Ask about the recorded demo scorecard.</p>
-<form id="ask-form" class="inline-form">
-  <label>Question <input id="ask-input" type="text" maxlength="500" placeholder="What is the current score?" required></label>
-  <button id="ask-submit" type="submit">Ask</button>
-  <button id="ask-voice" type="button" aria-label="Ask by voice">Voice</button>
-</form>
-<p id="ask-snapshot" class="label" hidden></p>
-<p id="ask-answer" class="label" role="status"></p></section>
-<p class="demo-footer"><a href="/#leaderboard">View leaderboard</a> · <a href="/">Cricket centre</a></p>
+</div>
+<p class="demo-footer"><a href="/#leaderboard">View leaderboard →</a><a href="/">Cricket centre →</a></p>
 <script type="module">
 const el = id => document.getElementById(id);
 document.querySelector('.skip').addEventListener('click',event=>{event.preventDefault();el('demo-main').focus();});
