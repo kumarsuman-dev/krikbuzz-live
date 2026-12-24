@@ -719,7 +719,7 @@ async function startApplication() {
     try { await auth.purgeExpiredSessions(); } catch {}
   }, 3600_000);
   sessionCleanup.unref();
-  ballHub = attachBallHub(server, store, { archive, live, chat, pubsub });
+  ballHub = attachBallHub(server, store, { archive, live, chat, pubsub, auth });
   let settling = false;
   settlement = setInterval(async () => {
     if (settling || !live.configured) return;

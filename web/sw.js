@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'krikbuzz-shell-v1';
-const DATA_CACHE = 'krikbuzz-data-v1';
+const SHELL_CACHE = 'krikbuzz-shell-v2';
+const DATA_CACHE = 'krikbuzz-data-v2';
 const SHELL_URLS = ['/', '/demo', '/manifest.webmanifest', '/icons/krikbuzz.svg'];
 const PUBLIC_SCORE_PATHS = new Set(['/api/matches', '/api/matches/demo']);
 const snapshotWrites = new Map();

@@ -1,11 +1,25 @@
 import { WebSocketServer, WebSocket } from 'ws';
+import { createRateLimiter } from './ratelimit.js';
 
-export function attachBallHub(server, store, { archive, live, chat, pubsub, maxConnections = 1000 } = {}) {
+const ALLOWED_EMOJIS = new Set(['🔥', '👏', '😱', '🎉']);
+
+export function attachBallHub(server, store, { archive, live, chat, pubsub, auth, maxConnections = 1000 } = {}) {
   if (!Number.isInteger(maxConnections) || maxConnections < 1 || maxConnections > 100_000) {
     throw new RangeError('maxConnections must be an integer between 1 and 100000');
   }
   const hub = new WebSocketServer({ noServer:true, maxPayload:1024, perMessageDeflate:false });
-  const subscribers = new Map(), snapshots = new Map();
+  const subscribers = new Map(), snapshots = new Map(), reactionBatches = new Map();
+  const reactionLimiter = createRateLimiter({ max: 10, windowMs: 5000 });
+  const reactionTimer = setInterval(() => {
+    for (const [matchId, counts] of reactionBatches) {
+      reactionBatches.delete(matchId);
+      const payload = { type: 'reaction', counts };
+      for (const [client, sub] of subscribers) {
+        if (sub.matchId === matchId) send(client, payload);
+      }
+    }
+  }, 500);
+  reactionTimer.unref();
   function send(client, message) {
     if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(message));
   }
@@ -160,8 +174,33 @@ export function attachBallHub(server, store, { archive, live, chat, pubsub, maxC
       };
       client.on('close', cleanup);
       client.on('error', cleanup);
-      // The hub is server-to-client only. Reject unsolicited client frames.
-      client.on('message', () => client.close(1008, 'Read-only WebSocket'));
+      client.on('message', raw => {
+        let msg;
+        try { msg = JSON.parse(String(raw)); } catch { client.close(1008, 'Read-only WebSocket'); return; }
+        if (msg?.type === 'auth' && typeof msg.token === 'string') {
+          if (!auth?.verifySession) { send(client, { type: 'auth', ok: false }); return; }
+          void Promise.resolve(auth.verifySession(msg.token)).then(session => {
+            if (session?.user?.id) {
+              subscription.userId = session.user.id;
+              send(client, { type: 'auth', ok: true });
+            } else {
+              send(client, { type: 'auth', ok: false });
+            }
+          }).catch(() => send(client, { type: 'auth', ok: false }));
+          return;
+        }
+        if (msg?.type === 'reaction') {
+          if (!subscription.userId) { send(client, { type: 'error', error: 'Authentication required' }); return; }
+          if (!ALLOWED_EMOJIS.has(msg.emoji)) { send(client, { type: 'error', error: 'Invalid emoji' }); return; }
+          const limit = reactionLimiter.consume('react:' + subscription.userId);
+          if (!limit.allowed) return;
+          const batch = reactionBatches.get(matchId) ?? {};
+          batch[msg.emoji] = (batch[msg.emoji] ?? 0) + 1;
+          reactionBatches.set(matchId, batch);
+          return;
+        }
+        client.close(1008, 'Read-only WebSocket');
+      });
       if (!demo) {
         const match = archive.snapshot(matchId);
         if (match) queueSnapshot(client, subscription, match, live.info(matchId));
@@ -244,6 +283,8 @@ export function attachBallHub(server, store, { archive, live, chat, pubsub, maxC
       pubsub?.publish?.(message.match_id, { kind: 'chat', message });
     },
     close() {
+      clearInterval(reactionTimer);
+      reactionBatches.clear();
       unsubscribePubSub?.();
       for (const [client, sub] of subscribers) { sub.release?.(); client.close(); }
       subscribers.clear(); hub.close();

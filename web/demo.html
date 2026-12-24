@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Krikbuzz Live · Simulated demo</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#071321">
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter -->
@@ -63,6 +65,21 @@
         .pitch-stripe {
             background: linear-gradient(90deg, #1b4332 0%, #2d6a4f 50%, #1b4332 100%);
             border-top: 1px solid rgba(255,255,255,0.12);
+        }
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(0.9); opacity: 1; }
+            100% { transform: translateY(-90px) scale(1.25); opacity: 0; }
+        }
+        .emoji-float {
+            position: fixed;
+            bottom: 72px;
+            font-size: 1.75rem;
+            pointer-events: none;
+            z-index: 60;
+            animation: floatUp 1.4s ease-out forwards;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .emoji-float { animation: none; opacity: 0.9; }
         }
     </style>
 </head>
@@ -159,6 +176,32 @@
                         <span id="matchBatters" class="text-xs font-medium text-emerald-100/90">Waiting for first delivery...</span>
                         <span id="matchTarget" class="text-xs font-semibold text-emerald-200/80 bg-black/25 px-2.5 py-1 rounded-md">Target: Simulated</span>
                     </div>
+                </section>
+
+                <!-- Offline Banner -->
+                <div id="offlineBanner" class="hidden rounded-xl bg-amber-500/15 border border-amber-500/40 px-4 py-2.5 text-xs sm:text-sm font-medium text-amber-200" role="status" aria-live="polite"></div>
+
+                <!-- Live Emoji Reactions Bar -->
+                <section class="bg-[#0f1d33] rounded-2xl border border-slate-800 px-5 py-3.5 shadow-xl flex flex-wrap items-center justify-between gap-3" aria-label="Live emoji reactions">
+                    <span class="text-xs font-semibold text-slate-300">Live reactions</span>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="sendReaction('🔥')" class="px-3 py-1.5 rounded-lg bg-[#091322] hover:bg-slate-800 border border-slate-700 text-base transition-transform active:scale-95" aria-label="React with fire">🔥</button>
+                        <button type="button" onclick="sendReaction('👏')" class="px-3 py-1.5 rounded-lg bg-[#091322] hover:bg-slate-800 border border-slate-700 text-base transition-transform active:scale-95" aria-label="React with clap">👏</button>
+                        <button type="button" onclick="sendReaction('😱')" class="px-3 py-1.5 rounded-lg bg-[#091322] hover:bg-slate-800 border border-slate-700 text-base transition-transform active:scale-95" aria-label="React with shock">😱</button>
+                        <button type="button" onclick="sendReaction('🎉')" class="px-3 py-1.5 rounded-lg bg-[#091322] hover:bg-slate-800 border border-slate-700 text-base transition-transform active:scale-95" aria-label="React with party">🎉</button>
+                    </div>
+                </section>
+
+                <!-- Match Momentum Graph -->
+                <section class="bg-[#0f1d33] rounded-2xl border border-slate-800 p-5 sm:p-6 shadow-xl" aria-label="Match momentum graph">
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <h2 class="text-lg font-bold text-white">Match Momentum</h2>
+                        <span id="momentumInningsLabel" class="text-xs font-medium text-blue-300 bg-[#091322] px-2.5 py-1 rounded-full border border-slate-800">Innings 1</span>
+                    </div>
+                    <div id="momentumChart" class="min-h-[140px] flex items-end gap-1.5 overflow-x-auto pb-2" role="img" aria-label="Runs per over bar chart">
+                        <p class="text-xs text-slate-400">Loading momentum graph...</p>
+                    </div>
+                    <p id="momentumSummary" class="sr-only"></p>
                 </section>
 
                 <!-- 2. Over Predictions Box -->
@@ -436,8 +479,126 @@
         // Live Ball by Ball State
         let deliveries = [];
         let lastSeq = 0;
+        let currentMatchState = null;
         let ws = null;
         let reconnectTimer = null;
+        let activeFloatingEmojis = 0;
+
+        // IndexedDB Offline Storage
+        function openOfflineDb() {
+            return new Promise((resolve, reject) => {
+                if (!('indexedDB' in window)) return reject(new Error('No IndexedDB'));
+                const req = indexedDB.open('krikbuzz-offline', 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains('matches')) db.createObjectStore('matches', { keyPath: 'id' });
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function saveOfflineDemo() {
+            try {
+                const db = await openOfflineDb();
+                const tx = db.transaction('matches', 'readwrite');
+                tx.objectStore('matches').put({
+                    id: 'demo',
+                    state: currentMatchState,
+                    balls: deliveries.slice(-120),
+                    lastSeq,
+                    updatedAt: new Date().toISOString()
+                });
+            } catch {}
+        }
+
+        async function loadOfflineDemo() {
+            try {
+                const db = await openOfflineDb();
+                return await new Promise(resolve => {
+                    const tx = db.transaction('matches', 'readonly');
+                    const req = tx.objectStore('matches').get('demo');
+                    req.onsuccess = () => resolve(req.result || null);
+                    req.onerror = () => resolve(null);
+                });
+            } catch { return null; }
+        }
+
+        function setOfflineBanner(updatedAt) {
+            const banner = document.getElementById('offlineBanner');
+            if (!banner) return;
+            if (!updatedAt) { banner.classList.add('hidden'); return; }
+            const formatted = new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            banner.textContent = `Offline, last updated ${formatted}`;
+            banner.classList.remove('hidden');
+        }
+
+        // Momentum Graph (runs per over, wicket overs marked, innings separated)
+        function renderMomentumGraph() {
+            const container = document.getElementById('momentumChart');
+            const summary = document.getElementById('momentumSummary');
+            const label = document.getElementById('momentumInningsLabel');
+            if (!container) return;
+            const currentInnings = currentMatchState?.innings ?? deliveries[deliveries.length - 1]?.innings ?? 1;
+            if (label) label.textContent = `Innings ${currentInnings}`;
+            const inningsBalls = deliveries.filter(b => (b.innings ?? 1) === currentInnings);
+            if (!inningsBalls.length) {
+                container.innerHTML = '<p class="text-xs text-slate-400">No overs recorded yet for this innings.</p>';
+                if (summary) summary.textContent = 'No overs recorded yet.';
+                return;
+            }
+            const oversMap = new Map();
+            for (const b of inningsBalls) {
+                const ov = Number(b.over ?? 0) + 1;
+                const entry = oversMap.get(ov) || { over: ov, runs: 0, wickets: 0 };
+                entry.runs += Number(b.runs ?? 0) + Number(b.extras ?? 0);
+                if (b.wicket) entry.wickets += 1;
+                oversMap.set(ov, entry);
+            }
+            const overs = [...oversMap.values()].sort((a, b) => a.over - b.over);
+            const maxRuns = Math.max(6, ...overs.map(o => o.runs));
+            container.innerHTML = overs.map(o => {
+                const h = Math.max(10, Math.round((o.runs / maxRuns) * 100));
+                const barColor = o.wickets > 0 ? 'bg-red-500' : 'bg-blue-500';
+                return `
+                    <div class="flex flex-col items-center gap-1 min-w-[26px]">
+                        <span class="text-[10px] font-bold ${o.wickets > 0 ? 'text-red-300' : 'text-slate-300'}">${o.runs}${o.wickets > 0 ? 'W' : ''}</span>
+                        <div class="w-5 rounded-t-md ${barColor}" style="height:${h}px" title="Over ${o.over}: ${o.runs} runs${o.wickets ? `, ${o.wickets} wicket(s)` : ''}"></div>
+                        <span class="text-[10px] text-slate-500">${o.over}</span>
+                    </div>
+                `;
+            }).join('');
+            if (summary) {
+                summary.textContent = overs.map(o => `Over ${o.over}: ${o.runs} runs${o.wickets ? `, ${o.wickets} wicket` : ''}`).join('. ');
+            }
+        }
+
+        function spawnFloatingEmoji(emoji) {
+            if (activeFloatingEmojis >= 16) return;
+            activeFloatingEmojis++;
+            const el = document.createElement('span');
+            el.className = 'emoji-float';
+            el.textContent = emoji;
+            el.style.left = `${15 + Math.random() * 70}%`;
+            document.body.appendChild(el);
+            setTimeout(() => {
+                el.remove();
+                activeFloatingEmojis = Math.max(0, activeFloatingEmojis - 1);
+            }, 1450);
+        }
+
+        function sendReaction(emoji) {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                showToast('Connecting to live match...');
+                return;
+            }
+            if (!currentUser) {
+                showToast('Sign in on the right to send reactions.');
+                focusAuthCard();
+                return;
+            }
+            ws.send(JSON.stringify({ type: 'reaction', emoji }));
+        }
 
         // App State
         let currentUser = null;
@@ -490,6 +651,7 @@
 
         function updateScoreboard(state) {
             if (!state) return;
+            currentMatchState = state;
             const score = state.score || {};
             const runs = score.runs ?? 0;
             const wickets = score.wickets ?? 0;
@@ -510,23 +672,45 @@
             try {
                 const [matchRes, ballsRes] = await Promise.all([
                     fetch('/api/matches/demo'),
-                    fetch('/api/matches/demo/balls?since=0')
+                    fetch(`/api/matches/demo/balls?since=${lastSeq}`)
                 ]);
+                if (matchRes.headers?.get?.('x-krikbuzz-offline') === 'true') {
+                    throw new Error('Offline');
+                }
                 if (matchRes.ok) {
                     const match = await matchRes.json();
                     updateScoreboard(match);
                 }
                 if (ballsRes.ok) {
                     const data = await ballsRes.json();
-                    deliveries = Array.isArray(data.balls) ? data.balls : [];
-                    if (deliveries.length) {
-                        lastSeq = deliveries[deliveries.length - 1].seq;
+                    const incoming = Array.isArray(data.balls) ? data.balls : [];
+                    if (incoming.length) {
+                        for (const b of incoming) {
+                            if (b.seq > lastSeq) {
+                                lastSeq = b.seq;
+                                deliveries.push(b);
+                            }
+                        }
+                        if (deliveries.length > 120) deliveries = deliveries.slice(-120);
                         const last = deliveries[deliveries.length - 1];
                         document.getElementById('matchBatters').textContent = `${last.batsman || 'Batter'} vs ${last.bowler || 'Bowler'}`;
                     }
                     renderBallByBall();
+                    renderMomentumGraph();
                 }
-            } catch {}
+                setOfflineBanner(null);
+                await saveOfflineDemo();
+            } catch {
+                const cached = await loadOfflineDemo();
+                if (cached) {
+                    deliveries = Array.isArray(cached.balls) ? cached.balls : [];
+                    lastSeq = Number(cached.lastSeq || 0);
+                    if (cached.state) updateScoreboard(cached.state);
+                    renderBallByBall();
+                    renderMomentumGraph();
+                    setOfflineBanner(cached.updatedAt);
+                }
+            }
             connectDemoWs();
         }
 
@@ -534,16 +718,28 @@
             if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
             const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${proto}//${location.host}/ws?matchId=demo&since=${lastSeq}`);
+            ws.onopen = () => {
+                setOfflineBanner(null);
+                const token = sessionStorage.getItem('krikbuzz_token');
+                if (token) ws.send(JSON.stringify({ type: 'auth', token }));
+            };
             ws.onmessage = event => {
                 try {
                     const msg = JSON.parse(event.data);
                     if (msg.type === 'ball' && msg.seq > lastSeq) {
                         lastSeq = msg.seq;
                         deliveries.push(msg);
-                        if (deliveries.length > 50) deliveries.shift();
+                        if (deliveries.length > 120) deliveries.shift();
                         updateScoreboard({ innings: msg.innings, score: msg.score, target: msg.target });
                         document.getElementById('matchBatters').textContent = `${msg.batsman || 'Batter'} vs ${msg.bowler || 'Bowler'}`;
                         renderBallByBall();
+                        renderMomentumGraph();
+                        void saveOfflineDemo();
+                    } else if (msg.type === 'reaction' && msg.counts) {
+                        for (const [emoji, count] of Object.entries(msg.counts)) {
+                            const n = Math.min(4, Number(count) || 0);
+                            for (let i = 0; i < n; i++) spawnFloatingEmoji(emoji);
+                        }
                     }
                 } catch {}
             };
@@ -551,6 +747,15 @@
                 clearTimeout(reconnectTimer);
                 reconnectTimer = setTimeout(connectDemoWs, 2000);
             };
+        }
+
+        window.addEventListener('online', () => { void loadInitialDemo(); });
+        window.addEventListener('offline', async () => {
+            const cached = await loadOfflineDemo();
+            setOfflineBanner(cached?.updatedAt || new Date().toISOString());
+        });
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js').catch(() => {});
         }
 
         // Auth Mode Toggle

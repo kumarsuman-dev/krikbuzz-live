@@ -543,8 +543,15 @@ function connectReal(id, initialSeq, onSnapshot, onStatus) {
 }
 function tabs() {
   $('tabs').replaceChildren();
-  for(const f of ['live','upcoming','completed']) {
-    const b = button(f[0].toUpperCase()+f.slice(1), () => {
+  const counts = {
+    all: matches.length,
+    live: matches.filter(m=>m.status==='live').length,
+    upcoming: matches.filter(m=>m.status==='upcoming').length,
+    completed: matches.filter(m=>m.status==='completed').length
+  };
+  for(const f of ['all','live','upcoming','completed']) {
+    const label = f[0].toUpperCase()+f.slice(1)+' ('+counts[f]+')';
+    const b = button(label, () => {
       filter=f; renderList(); $('tabs').querySelector('[aria-pressed=true]')?.focus();
     });
     b.setAttribute('aria-pressed', String(f===filter)); $('tabs').append(b);
@@ -578,27 +585,38 @@ async function refreshRanks(period) {
   } catch { if(selected==='rank' && request===rankRequest) $('status').textContent='Rankings unavailable.'; }
 }
 $('rank').onclick=()=>{ location.hash='leaderboard'; };
+function matchCard(m) {
+  const card=node('article',null,'card');
+  card.append(node('div',m.league||m.format||'Cricket','muted'),node('div',m.statusText,'badge'));
+  for(const t of m.teams) {
+    const row=node('div',null,'team');
+    row.append(node('span',t.name||'Team unavailable'));
+    const innings=m.innings.filter(i=>i.team===t.name);
+    row.append(node('span',innings.map(i=>[i.runs,i.wickets].filter(v=>v!=null).join('/')+(i.overs!=null?' ('+i.overs+')':'')).join(' & ')||'—','score'));
+    card.append(row);
+  }
+  const open=button('Match centre',()=>{ location.hash='match/'+m.id; });
+  open.dataset.matchTarget=m.id; card.append(open);
+  return card;
+}
 function renderList() {
   const focusedMatch=document.activeElement?.dataset.matchTarget;
   selected=null; stream?.close(); tabs(); $('tabs').hidden=false;
   if(section==='home') return renderHome();
-  $('title').textContent=section==='home'?'Cricket centre':'Match scores'; $('content').replaceChildren();
-  const grid=node('div',null,'grid');
-  for(const m of matches.filter(m=>section==='home' ? m.status!=='completed' : m.status===filter)) {
-    const card=node('article',null,'card');
-    card.append(node('div',m.league||m.format||'Cricket','muted'),node('div',m.statusText,'badge'));
-    for(const t of m.teams) {
-      const row=node('div',null,'team');
-      row.append(node('span',t.name||'Team unavailable'));
-      const innings=m.innings.filter(i=>i.team===t.name);
-      row.append(node('span',innings.map(i=>[i.runs,i.wickets].filter(v=>v!=null).join('/')+(i.overs!=null?' ('+i.overs+')':'')).join(' & ')||'—','score'));
-      card.append(row);
-    }
-    const open=button('Match centre',()=>{ location.hash='match/'+m.id; });
-    open.dataset.matchTarget=m.id; card.append(open); grid.append(card);
+  $('title').textContent='Match scores'; $('content').replaceChildren();
+  const categories = filter==='all'
+    ? [['Live','live'],['Upcoming','upcoming'],['Completed','completed']]
+    : [[filter[0].toUpperCase()+filter.slice(1), filter]];
+  for(const [label, statusKey] of categories) {
+    const items = matches.filter(m=>m.status===statusKey);
+    const head = node('div',null,'sectionhead');
+    head.append(node('h2',label+' ('+items.length+')'));
+    $('content').append(head);
+    const grid=node('div',null,'grid');
+    for(const m of items) grid.append(matchCard(m));
+    if(!grid.children.length) grid.append(node('p','No '+statusKey+' matches in the current provider window.','muted'));
+    $('content').append(grid);
   }
-  if(!grid.children.length) grid.append(node('p',section==='home'?'No live or upcoming matches in the provider window.':'No '+filter+' matches in the current provider window.','muted'));
-  $('content').append(grid);
   if(focusedMatch) $('content').querySelector('[data-match-target="'+focusedMatch+'"]')?.focus({preventScroll:true});
   if(section==='home') {
     $('tabs').hidden=true;
@@ -859,7 +877,7 @@ function route(event) {
     const card=node('section',null,'card'); $('content').replaceChildren(card); return fillNews(card);
   }
   if(section==='match'&&/^\d+$/.test(id??'')) return openMatch(id);
-  filter='live'; renderList();
+  filter='all'; renderList();
   if(event?.type==='hashchange') load();
 }
 window.addEventListener('hashchange',route);
