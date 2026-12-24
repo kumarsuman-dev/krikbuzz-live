@@ -230,7 +230,7 @@ export function answerMatchQuestion(match, question) {
     if (balls == null) return unavailable;
     return { answer: Math.floor(balls / 6) + ' complete overs' + (balls % 6 ? ' and ' + balls % 6 + ' legal balls' : '') + '.' };
   }
-  if (/^(how many wickets (have fallen|are down)|wickets fallen|current wickets)$/.test(normalized)) {
+  if (/^(how many wickets( (have fallen|are down))?|wickets fallen|current wickets)$/.test(normalized)) {
     const innings = latestInnings(match);
     return validNumber(innings?.wickets) ? { answer: innings.wickets + ' wickets in the latest recorded innings.' } : unavailable;
   }
@@ -399,7 +399,10 @@ export function createMatchAnswerService({
         }
         const content = payload?.choices?.[0]?.message?.content;
         let parsed;
-        try { parsed = typeof content === 'string' ? JSON.parse(content) : null; }
+        try {
+          const cleaned = typeof content === 'string' ? content.replace(/^```(?:json)?\s*|\s*```$/g, '').trim() : '';
+          parsed = cleaned ? JSON.parse(cleaned) : null;
+        }
         catch { parsed = null; }
         const answer = validateGeneratedMatchAnswer(parsed?.answer, fallback.answer);
         if (!answer) {
