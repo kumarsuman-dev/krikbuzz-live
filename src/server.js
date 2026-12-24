@@ -410,7 +410,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
           };
           return respond(200, { ...(await matchAnswer.answer(snapshot, question)), snapshotAt });
         }
-        const snapshot = archive?.snapshot(matchId) ?? (live.configured ? await live.detail(matchId).catch(() => null) : null);
+        const snapshot = archive?.snapshot(matchId);
         return respond(200, snapshot ? {
           ...(await matchAnswer.answer(snapshot, question)),
           snapshotAt: snapshot.updatedAt || nowFn().toISOString()
@@ -432,7 +432,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
             'retry-after': String(Math.ceil(limit.retryAfterMs / 1000))
           });
         }
-        const snapshot = archive?.snapshot(questionRoute[1]) ?? (live.configured ? await live.detail(questionRoute[1]).catch(() => null) : null);
+        const snapshot = archive?.snapshot(questionRoute[1]);
         return respond(200, snapshot ? {
           ...(await matchAnswer.answer(snapshot, question)),
           snapshotAt: snapshot.updatedAt || nowFn().toISOString()

@@ -128,10 +128,7 @@ export function createModerationService({
     try { payload = await response.json(); }
     catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
     let parsed;
-    try {
-      const raw = String(payload?.choices?.[0]?.message?.content ?? '').replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
-      parsed = JSON.parse(raw);
-    }
+    try { parsed = JSON.parse(payload?.choices?.[0]?.message?.content ?? ''); }
     catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
     if (typeof parsed?.flagged !== 'boolean') {
       throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' });
