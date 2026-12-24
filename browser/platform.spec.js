@@ -236,6 +236,9 @@ test('delivery tables render older records on demand',async({page})=>{
   await expect(page.getByRole('button',{name:'Show older deliveries'})).toBeFocused();
 });
 
+test.describe('delayed innings refresh race', () => {
+test.use({ serviceWorkers: 'block' });
+
 test('a delayed innings refresh cannot overwrite a newer score',async({page})=>{
   let socket, release, calls=0;
   const hold=new Promise(resolve=>{release=resolve;});
@@ -249,6 +252,7 @@ test('a delayed innings refresh cannot overwrite a newer score',async({page})=>{
   await page.routeWebSocket(/\/ws\?/,ws=>{socket=ws;});
   await page.goto('/demo');
   await expect.poll(()=>Boolean(socket)).toBeTruthy();
+  await expect(page.locator('#score')).toHaveText('0/0');
   const request=page.waitForRequest('**/api/matches/demo');
   socket.send(JSON.stringify({type:'ball',seq:1,innings:1,batter:'A',runs:0,wicket:true,inningsEnded:true,
     score:{runs:100,wickets:10,overs:'16.3',runRate:6}}));
@@ -260,6 +264,7 @@ test('a delayed innings refresh cannot overwrite a newer score',async({page})=>{
   release(); await (await response).finished();
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   await expect(page.locator('#score')).toHaveText('1/0');
+});
 });
 
 test('demo refresh uses newer ball when API snapshot is behind', async ({ page }) => {

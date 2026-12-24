@@ -1,8 +1,15 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createMatch, generateBall } from './simulator.js';
 import { initializeCommentaryQueue, enqueueCommentary } from './commentaryqueue.js';
+import { openTursoStore } from './turso/store.js';
 
-export function openStore(path) {
+export function openStore(path, options = {}) {
+  if ((options.backend ?? 'sqlite') === 'turso') {
+    return openTursoStore({ client: options.client, env: options.env, random: options.random });
+  }
+  if (options.backend != null && options.backend !== 'sqlite') {
+    throw new Error('Unsupported database backend');
+  }
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -46,6 +53,8 @@ export function openStore(path) {
     balls(id, since = 0) {
       return replay.all(id, since).map(row => JSON.parse(row.payload));
     },
+    async ballsAfter(id = 'demo', since = 0) { return this.balls(id, since); },
+    async latestSeq(id = 'demo') { return this.state(id)?.seq ?? 0; },
     completedOver(id, innings, over, afterSeq = 0) {
       const rows = db.prepare(`SELECT payload FROM balls WHERE match_id = ?
         AND json_extract(payload, '$.innings') = ? AND json_extract(payload, '$.over') = ?

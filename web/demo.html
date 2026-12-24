@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#071321">
+<link rel="manifest" href="/manifest.webmanifest">
 <title>Krikbuzz Live</title>
 <style>
 :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef5ff;background:#071321;color-scheme:dark;--line:#263e5c;--muted:#b2c5df;--blue:#39aaff}
@@ -38,6 +40,7 @@ li,p{overflow-wrap:anywhere}
   <div id="account-summary" class="label">Sign in to submit over predictions and chat messages.</div>
   <div id="account-signed-in" hidden>
     <strong id="account-name"></strong><span id="account-role" class="role-badge"></span>
+    <button id="push-btn" type="button" hidden>Enable wicket alerts</button>
     <button id="logout-btn" type="button">Sign out</button>
   </div>
   <div id="account-signed-out">
@@ -83,6 +86,7 @@ li,p{overflow-wrap:anywhere}
 <form id="ask-form" class="inline-form">
   <label>Question <input id="ask-input" type="text" maxlength="500" placeholder="What is the current score?" required></label>
   <button id="ask-submit" type="submit">Ask</button>
+  <button id="ask-voice" type="button" aria-label="Ask by voice">Voice</button>
 </form>
 <p id="ask-snapshot" class="label" hidden></p>
 <p id="ask-answer" class="label" role="status"></p></section>
@@ -147,6 +151,62 @@ function authHeaders(extra = {}) {
   return headers;
 }
 
+async function updatePushControl() {
+  const button = el('push-btn');
+  button.hidden = !(currentUser && 'serviceWorker' in navigator && 'PushManager' in window &&
+    'Notification' in window && window.isSecureContext);
+  if (button.hidden) return;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    button.textContent = await registration.pushManager.getSubscription()
+      ? 'Disable wicket alerts' : 'Enable wicket alerts';
+  } catch { button.textContent = 'Enable wicket alerts'; }
+}
+
+function pushKeyBytes(value) {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
+  return Uint8Array.from(atob(padded), char => char.charCodeAt(0));
+}
+
+el('push-btn').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const feedback = el('auth-feedback');
+  if (!currentUser || !authToken) { feedback.textContent = 'Sign in to manage wicket alerts.'; return; }
+  button.disabled = true;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const existing = await registration.pushManager.getSubscription();
+    if (existing) {
+      const response = await fetch('/api/push/unsubscribe', {
+        method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ endpoint: existing.endpoint })
+      });
+      if (!response.ok) throw new Error('unsubscribe failed');
+      await existing.unsubscribe();
+    } else {
+      const keyResponse = await fetch('/api/push/vapid-public-key');
+      if (!keyResponse.ok) throw new Error('push key unavailable');
+      const keyData = await keyResponse.json();
+      if (!keyData.configured || !keyData.publicKey) throw new Error('push unavailable');
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: pushKeyBytes(keyData.publicKey)
+      });
+      const response = await fetch('/api/push/subscribe', {
+        method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ endpoint: subscription.endpoint, keys: subscription.toJSON().keys, matchId: 'demo' })
+      });
+      if (!response.ok) {
+        await subscription.unsubscribe();
+        throw new Error('subscription rejected');
+      }
+    }
+    feedback.textContent = '';
+    await updatePushControl();
+  } catch {
+    feedback.textContent = 'Wicket alerts are unavailable. Check sign-in, browser permission and server configuration.';
+  } finally { button.disabled = false; }
+});
+
 function renderAuthState() {
   const signedIn = Boolean(currentUser);
   el('account-signed-in').hidden = !signedIn;
@@ -155,6 +215,7 @@ function renderAuthState() {
   el('my-predictions-wrap').hidden = !signedIn;
   el('prediction-guest-hint').hidden = signedIn;
   el('chat-form').hidden = !signedIn;
+  void updatePushControl();
   el('chat-hint').textContent = signedIn
     ? 'Posting as ' + currentUser.name
     : 'Sign in above to post in fan chat.';
@@ -298,6 +359,50 @@ el('ask-form').addEventListener('submit', async e => {
       el('ask-form').removeAttribute('aria-busy');
     }
   }
+});
+
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+el('ask-voice').addEventListener('click', () => {
+  const answer = el('ask-answer');
+  if (!SpeechRec) {
+    answer.className = 'label';
+    answer.textContent = 'Voice input is not supported in this browser; type your question above.';
+    return;
+  }
+  const rec = new SpeechRec();
+  rec.lang = 'en-IN';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  answer.className = 'label';
+  answer.textContent = 'Listening…';
+  rec.onresult = event => {
+    const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+    if (transcript) {
+      el('ask-input').value = transcript;
+      el('ask-form').requestSubmit();
+    }
+  };
+  rec.onerror = event => {
+    answer.className = 'form-error';
+    answer.textContent = event.error === 'not-allowed'
+      ? 'Microphone permission denied. Type your question above.'
+      : 'Voice recognition unavailable. Type your question above.';
+  };
+  try { rec.start(); } catch {
+    answer.className = 'form-error';
+    answer.textContent = 'Voice recognition could not start.';
+  }
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+window.addEventListener('offline', () => {
+  el('status').textContent = 'Offline · Cached scorecard';
+  el('status').className = 'label';
+});
+window.addEventListener('online', () => {
+  refresh();
 });
 
 el('logout-btn').addEventListener('click', async () => {

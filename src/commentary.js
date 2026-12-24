@@ -80,14 +80,14 @@ export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY
   function wake() { if (!stopping) setImmediate(drain); }
   async function drain() {
     if (running || stopping) return;
-    if (durable) cooldown=Math.max(cooldown,archive.commentaryCooldown());
+    if (durable) cooldown=Math.max(cooldown, Number(await archive.commentaryCooldown()) || 0);
     if (Date.now()<cooldown) { schedule(cooldown); return; }
     running = true;
     try {
       let processed = 0;
       while (!stopping) {
-        const ballJob = durable ? archive.nextCommentaryJob() : queue.shift();
-        const summaryJob = !ballJob && durable ? archive.nextSummaryJob() : null;
+        const ballJob = durable ? await archive.nextCommentaryJob() : queue.shift();
+        const summaryJob = !ballJob && durable ? await archive.nextSummaryJob() : null;
         const job = ballJob ?? summaryJob;
         if (!job) break;
         const {id, seq, ball} = job;
@@ -117,7 +117,7 @@ export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY
                 const seconds=Number(response.headers?.get?.('retry-after'));
                 if (Number.isFinite(seconds) && seconds>0) delay=Math.max(delay, Math.min(seconds*1000,300000));
                 cooldown=Date.now()+delay;
-                if (durable) archive.setCommentaryCooldown(cooldown);
+                if (durable) await archive.setCommentaryCooldown(cooldown);
               }
             } else if (response.ok) {
               const result = await response.json();
@@ -136,21 +136,21 @@ export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY
             }
           } catch { transient=true; }
           if (transient && durable && (job.attempts ?? 0)+1<maxAttempts) {
-            if (summaryJob) archive.deferSummaryJob(job, Date.now()+delay);
-            else archive.deferCommentaryJob(job, line, Date.now()+delay);
+            if (summaryJob) await archive.deferSummaryJob(job, Date.now()+delay);
+            else await archive.deferCommentaryJob(job, line, Date.now()+delay);
             if (Date.now()<cooldown) break;
             continue;
           }
         }
-        if (summaryJob) archive.completeSummaryJob(job, summaryResult);
-        else if (durable) archive.completeCommentaryJob(job, text, source);
+        if (summaryJob) await archive.completeSummaryJob(job, summaryResult);
+        else if (durable) await archive.completeCommentaryJob(job, text, source);
         else archive.saveCommentary(id, seq, text, source);
         if (Date.now()<cooldown) break;
         // Yield during a historical backfill even when no model call is needed.
         if (++processed % 25 === 0) await new Promise(resolve => setImmediate(resolve));
       }
-    } catch (error) {
-      console.error('Commentary persistence failed', error.message);
+    } catch {
+      console.error('Commentary persistence failed');
       if (!stopping && durable) {
         cooldown=Date.now()+5000;
         clearTimeout(retry);
@@ -160,7 +160,7 @@ export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY
     } finally {
       running = false;
       if (durable && !stopping) {
-        const next=archive.nextCommentaryTime();
+        const next=await archive.nextCommentaryTime();
         if (next!=null) schedule(Math.max(next,cooldown));
       }
       finish?.();
@@ -168,9 +168,9 @@ export function createCommentaryWorker(archive, key = process.env.OPENAI_API_KEY
   }
   return {
     wake,
-    enqueue(id, seq, ball) {
+    async enqueue(id, seq, ball) {
       if (stopping) return;
-      if (durable) archive.queueCommentary(id, seq, ball);
+      if (durable) await archive.queueCommentary(id, seq, ball);
       else queue.push({id,seq,ball});
       wake();
     },

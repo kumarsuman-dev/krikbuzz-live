@@ -45,7 +45,8 @@ test('grounded generated commentary is saved for display', async () => {
   try {
     archive.ingest('7',[{id:'1',batter:'A',bowler:'B',batterRuns:4}]);
     worker.enqueue('sportmonks:7',1,{batter:'A',bowler:'B',batterRuns:4});
-    await new Promise(resolve=>setImmediate(resolve));
+    for (let i=0;i<100 && !archive.commentary('sportmonks:7',1);i++)
+      await new Promise(resolve=>setTimeout(resolve,5));
     await worker.close();
     assert.equal(archive.recentCommentary('7')[0].source,'ai-generated');
     assert.equal(archive.recentCommentary('7')[0].text,'B bowled to A, who scored 4 runs.');

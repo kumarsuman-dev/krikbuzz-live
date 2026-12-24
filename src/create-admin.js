@@ -3,6 +3,8 @@ import { dirname } from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { readAuthConfig, readConfig } from './config.js';
 import { openAuth } from './auth.js';
+import { openTursoAuth } from './turso/auth.js';
+import { closeTursoClient, getTursoClient } from './turso/client.js';
 
 const USAGE = 'Usage: node src/create-admin.js --email <email> [--name <name> | --promote]';
 
@@ -81,9 +83,10 @@ async function readPassword(env = process.env) {
 }
 
 /**
- * Idempotently provision or promote an admin account from environment variables.
+ * Idempotently provision an admin account from environment variables.
  * Does nothing unless both ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD are set.
- * Never overwrites an existing account's password.
+ * Existing admins are left unchanged. Existing fans are never promoted implicitly;
+ * promotion requires the explicit trusted CLI workflow.
  */
 export async function bootstrapAdminFromEnv(auth, env = process.env) {
   const email = typeof env.ADMIN_BOOTSTRAP_EMAIL === 'string' ? env.ADMIN_BOOTSTRAP_EMAIL.trim() : '';
@@ -94,10 +97,15 @@ export async function bootstrapAdminFromEnv(auth, env = process.env) {
     ? env.ADMIN_BOOTSTRAP_NAME.trim()
     : 'Site Admin';
 
-  try {
-    return auth.promoteUserToAdmin(email);
-  } catch (error) {
-    if (error?.code !== 'USER_NOT_FOUND') throw error;
+  const normalizedEmail = email.toLowerCase();
+  const existing = (await auth.listUsers()).find(user =>
+    typeof user.email === 'string' && user.email.trim().toLowerCase() === normalizedEmail
+  );
+  if (existing) {
+    if (existing.role === 'admin') return existing;
+    const error = new Error('Admin bootstrap email belongs to an existing account; explicit trusted admin provisioning is required');
+    error.code = 'ADMIN_BOOTSTRAP_REQUIRES_TRUSTED_PROVISIONING';
+    throw error;
   }
   return auth.createAdminUser({ name, email, password });
 }
@@ -105,16 +113,18 @@ export async function bootstrapAdminFromEnv(auth, env = process.env) {
 /** Provision or promote an admin user directly in the local SQLite database. */
 export async function runAdminCli(argv = process.argv.slice(2), env = process.env) {
   const options = parseArgs(argv);
-  const { databasePath } = readConfig(env);
+  const { databasePath, databaseBackend } = readConfig(env);
   const { isProduction, sessionSecret, sessionTtlMs } = readAuthConfig(env);
   if (databasePath !== ':memory:') {
     mkdirSync(dirname(databasePath), { recursive: true });
   }
-  const auth = openAuth(databasePath, { isProduction, sessionSecret, sessionTtlMs });
+  const auth = databaseBackend === 'turso'
+    ? await openTursoAuth({ client: getTursoClient({ env }), isProduction, sessionSecret, sessionTtlMs })
+    : openAuth(databasePath, { isProduction, sessionSecret, sessionTtlMs });
   try {
     if (options.promote) {
       if (!options.email) throw new Error('--email is required with --promote');
-      return auth.promoteUserToAdmin(options.email);
+      return await auth.promoteUserToAdmin(options.email);
     }
     if (!options.email || !options.name) {
       throw new Error('--email and --name are required to create a new admin user');
@@ -122,7 +132,8 @@ export async function runAdminCli(argv = process.argv.slice(2), env = process.en
     const password = await readPassword(env);
     return await auth.createAdminUser({ name: options.name, email: options.email, password });
   } finally {
-    auth.close();
+    await auth.close();
+    if (databaseBackend === 'turso') await closeTursoClient();
   }
 }
 
@@ -132,7 +143,11 @@ if (import.meta.main) {
       console.log(`Admin provisioned: ${user.id} (${user.email}, role=${user.role})`);
     })
     .catch(error => {
-      console.error('Admin provisioning failed: ' + error.message);
+      if (error?.code === 'ADMIN_BOOTSTRAP_REQUIRES_TRUSTED_PROVISIONING') {
+        console.error('Admin bootstrap requires explicit trusted provisioning for the existing account');
+      } else {
+        console.error('Admin provisioning failed');
+      }
       process.exitCode = 1;
     });
 }

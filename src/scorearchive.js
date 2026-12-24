@@ -3,6 +3,7 @@ import { completedInningsSummaries, inningsSummary } from './matchqa.js';
 import { initializeCommentaryQueue, enqueueCommentary } from './commentaryqueue.js';
 import { reconcileDeliveries } from './reconciliation.js';
 import { partnershipHistory } from './partnerships.js';
+import { completedProviderOver, projectProviderMatchState } from './provider-state.js';
 
 export function openScoreArchive(path) {
   const db = new DatabaseSync(path);
@@ -22,6 +23,9 @@ export function openScoreArchive(path) {
     );
     CREATE TABLE IF NOT EXISTS provider_snapshot_times (
       fixture_id TEXT PRIMARY KEY, observed_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS match_state (
+      id TEXT PRIMARY KEY, seq INTEGER NOT NULL, state TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS ball_commentary (
       match_id TEXT NOT NULL, seq INTEGER NOT NULL, text TEXT NOT NULL,
@@ -43,7 +47,7 @@ export function openScoreArchive(path) {
   const events = db.prepare('SELECT * FROM provider_events WHERE fixture_id = ? AND seq > ? ORDER BY seq');
   const snapshotWrite = db.prepare('INSERT OR REPLACE INTO provider_snapshots VALUES (?, ?)');
   const timeWrite = db.prepare('INSERT OR REPLACE INTO provider_snapshot_times VALUES (?, ?)');
-  function writeSnapshot(fixture, archivedBalls=fixture.balls ?? []) {
+  function writeSnapshot(fixture, archivedBalls=fixture.balls ?? [], observedAt = new Date().toISOString()) {
     fixture.inningsSummaries = completedInningsSummaries(fixture);
     const active=new Set();
     for (const summary of fixture.inningsSummaries) {
@@ -67,7 +71,20 @@ export function openScoreArchive(path) {
     }
     fixture.deliveryReconciliation = reconcileDeliveries({...fixture,balls:archivedBalls});
     snapshotWrite.run(fixture.id, JSON.stringify(fixture));
-    timeWrite.run(fixture.id, new Date().toISOString());
+    timeWrite.run(fixture.id, observedAt);
+    const fixtureKey = 'sportmonks:' + fixture.id;
+    const currentSeq = max.get(fixtureKey).seq;
+    const projected = projectProviderMatchState({ fixture, deliveries: archivedBalls, seq: currentSeq, observedAt });
+    const saved = db.prepare('SELECT state FROM match_state WHERE id = ?').get(projected.id);
+    // Do not create a prediction state from incomplete provider data. If a
+    // previously usable projection becomes uncertain, persist that fact so it
+    // cannot be mistaken for a current state.
+    if (projected.available || saved) {
+      db.prepare(`INSERT INTO match_state(id, seq, state) VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET seq=excluded.seq, state=excluded.state`)
+        .run(projected.id, projected.seq, JSON.stringify(projected));
+    }
+    return projected;
   }
   function ingest(fixtureId, balls) {
     const id = 'sportmonks:' + fixtureId;
@@ -105,24 +122,58 @@ export function openScoreArchive(path) {
   }
   return {
     saveSnapshot(fixture) {
-      transaction(()=>writeSnapshot(fixture));
+      return transaction(()=>writeSnapshot(fixture));
     },
     observe(fixture) {
-      return transaction(()=>{
+      const observed = transaction(()=>{
         const changes=ingest(fixture.id, fixture.balls ?? []);
         const archived=read.all('sportmonks:' + fixture.id,0).map(row=>JSON.parse(row.payload));
         // A provider response can omit older deliveries. Retain observed history;
         // absence alone does not establish that a delivery was withdrawn.
         fixture.balls=archived.toSorted((a,b)=>Number(a.id)-Number(b.id));
         fixture.partnerships=partnershipHistory(fixture.balls,fixture.status);
-        writeSnapshot(fixture,archived);
-        return changes;
+        const observedAt = new Date().toISOString();
+        const projection = writeSnapshot(fixture,archived,observedAt);
+        return { changes, projection };
       });
+      return observed.changes;
     },
     snapshotTime(id) {
       return db.prepare('SELECT observed_at FROM provider_snapshot_times WHERE fixture_id = ?').get(id)?.observed_at ?? null;
     },
-    touchSnapshot(id, observedAt) { timeWrite.run(id, observedAt); },
+    touchSnapshot(id, observedAt) {
+      timeWrite.run(id, observedAt);
+      const row = db.prepare('SELECT seq, state FROM match_state WHERE id = ?').get('sportmonks:' + id);
+      if (row) {
+        const state = JSON.parse(row.state);
+        state.observedAt = observedAt;
+        state.stale = false;
+        db.prepare('UPDATE match_state SET state = ? WHERE id = ?').run(JSON.stringify(state), 'sportmonks:' + id);
+      }
+    },
+    providerState(id) {
+      const row = db.prepare('SELECT state FROM match_state WHERE id = ?').get('sportmonks:' + id);
+      return row ? JSON.parse(row.state) : null;
+    },
+    markProviderStale(id, observedAt, reason = 'provider_unavailable') {
+      const key = 'sportmonks:' + id;
+      const row = db.prepare('SELECT state FROM match_state WHERE id = ?').get(key);
+      if (!row) return false;
+      const state = JSON.parse(row.state);
+      state.available = false;
+      state.stale = true;
+      state.reason = reason;
+      state.observedAt = observedAt;
+      db.prepare('UPDATE match_state SET state = ? WHERE id = ?').run(JSON.stringify(state), key);
+      return true;
+    },
+    completedOver(id, innings, over) {
+      const fixture = db.prepare('SELECT payload FROM provider_snapshots WHERE fixture_id = ?').get(String(id));
+      if (!fixture) return null;
+      const rows = db.prepare('SELECT payload FROM provider_deliveries WHERE fixture_id = ? ORDER BY seq')
+        .all('sportmonks:' + id).map(row => JSON.parse(row.payload));
+      return completedProviderOver({ fixture: JSON.parse(fixture.payload), deliveries: rows, innings: Number(innings), over: Number(over) });
+    },
     snapshots() {
       return db.prepare('SELECT payload FROM provider_snapshots').all().map(row=>JSON.parse(row.payload));
     },

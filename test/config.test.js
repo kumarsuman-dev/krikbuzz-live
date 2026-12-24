@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readAuthConfig, readConfig } from '../src/config.js';
+import { assertApplicationBackendSupported, readAuthConfig, readConfig } from '../src/config.js';
 
 test('configuration defaults and startup errors are explicit', () => {
-  assert.deepEqual(readConfig({}),{port:3000,databasePath:'krikbuzz.sqlite'});
+  assert.deepEqual(readConfig({}),{port:3000,databasePath:'krikbuzz.sqlite',databaseBackend:'sqlite'});
+  assert.equal(readConfig({ DATABASE_BACKEND: 'SQLITE' }).databaseBackend, 'sqlite');
+  assert.equal(readConfig({ DATABASE_BACKEND: 'turso', TURSO_DATABASE_URL: 'libsql://test.turso.io', TURSO_AUTH_TOKEN: 'test-token' }).databaseBackend, 'turso');
+  assert.throws(() => readConfig({ DATABASE_BACKEND: 'postgres' }), /DATABASE_BACKEND/);
+  assert.throws(() => readConfig({ DATABASE_BACKEND: 'turso', TURSO_AUTH_TOKEN: 'test-token' }), /TURSO_DATABASE_URL/);
+  assert.throws(() => readConfig({ DATABASE_BACKEND: 'turso', TURSO_DATABASE_URL: 'libsql://test.turso.io' }), /TURSO_AUTH_TOKEN/);
+  assert.equal(assertApplicationBackendSupported({ databaseBackend: 'turso' }).databaseBackend, 'turso');
+  assert.equal(assertApplicationBackendSupported({ databaseBackend: 'sqlite' }).databaseBackend, 'sqlite');
+  assert.throws(() => assertApplicationBackendSupported({ databaseBackend: 'postgres' }), /unsupported/);
   assert.throws(()=>readConfig({PORT:'bad'}),/PORT must/);
   assert.throws(()=>readConfig({DATABASE_PATH:''}),/DATABASE_PATH must/);
   assert.throws(()=>readConfig({NEWS_RSS_URL:'https://example.org/rss'}),/configured together/);

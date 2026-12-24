@@ -49,7 +49,7 @@ export function createLiveService(provider = createProvider(process.env.CRICKET_
         const fingerprint=JSON.stringify(detail);
         if (fingerprints.get(id)===fingerprint) {
           const cached=details.get(id), wasStale=health.get(id)?.stale;
-          options.onUnchanged?.(id, state);
+          await options.onUnchanged?.(id, state);
           health.set(id,state);
           retryAt.delete(id);
           publish(id,cached,state);
@@ -57,7 +57,7 @@ export function createLiveService(provider = createProvider(process.env.CRICKET_
           return cached;
         }
         // Persistence must succeed before any delivery or snapshot is published.
-        onSnapshot(detail, state);
+        await onSnapshot(detail, state);
         fingerprints.set(id,fingerprint);
         details.set(id, detail);
         health.set(id, state);

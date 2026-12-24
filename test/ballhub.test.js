@@ -49,6 +49,29 @@ test('unknown match cursor receives a failed upgrade', {timeout:10000}, async ()
   }
 });
 
+test('WebSocket channel is read-only and rejects oversized inbound payloads', { timeout: 10000 }, async () => {
+  const store = openStore(':memory:'), server = createServer(), hub = attachBallHub(server, store);
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const url = 'ws://127.0.0.1:' + server.address().port + '/ws?matchId=demo&since=0';
+  let client;
+  try {
+    client = new WebSocket(url);
+    await new Promise((resolve, reject) => { client.once('open', resolve); client.once('error', reject); });
+    const closed = new Promise(resolve => client.once('close', (code) => resolve(code)));
+    client.send('not a server command');
+    assert.equal(await closed, 1008);
+
+    client = new WebSocket(url);
+    await new Promise((resolve, reject) => { client.once('open', resolve); client.once('error', reject); });
+    const oversized = new Promise(resolve => client.once('close', code => resolve(code)));
+    client.send('x'.repeat(2048));
+    assert.equal(await oversized, 1009);
+  } finally {
+    client?.terminate(); hub.close();
+    await new Promise(resolve => server.close(resolve)); store.close();
+  }
+});
+
 test('persisted chat is broadcast to demo subscribers', {timeout:10000}, async () => {
   const { openChat } = await import('../src/chat.js');
   const store=openStore(':memory:'), server=createServer(), hub=attachBallHub(server,store);

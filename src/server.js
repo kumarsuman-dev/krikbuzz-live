@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { openStore } from './store.js';
@@ -14,6 +15,14 @@ import { createCommentaryWorker } from './commentary.js';
 import { createMatchAnswerService } from './matchqa.js';
 import { attachBallHub } from './ballhub.js';
 import { openChat } from './chat.js';
+import { createPubSub } from './pubsub.js';
+import { openPushService } from './push.js';
+import { openTursoPushService } from './turso/push.js';
+import { openTursoScoreArchive } from './turso/archive.js';
+import { closeTursoClient, getTursoClient } from './turso/client.js';
+import { openTursoAuth } from './turso/auth.js';
+import { createTursoPredictions } from './turso/predictions.js';
+import { openTursoChat } from './turso/chat.js';
 import { readAuthConfig, readConfig } from './config.js';
 import { AuthError, normalizeEmail, openAuth } from './auth.js';
 import { bootstrapAdminFromEnv } from './create-admin.js';
@@ -22,6 +31,26 @@ import { createRateLimiter } from './ratelimit.js';
 import { createModerationService, ModerationUnavailableError } from './moderation.js';
 
 const requireAdmin = requireRole('admin');
+
+function notifyWicketWithoutBlocking(push, matchId, ball) {
+  if (!push?.notifyWicket) return;
+  void Promise.resolve().then(() => push.notifyWicket(matchId, ball)).catch(() => {});
+}
+
+function staticPageResponse(res, path) {
+  const html = readFileSync(path, 'utf8');
+  const scriptHashes = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)]
+    .map(([, script]) => "'sha256-" + createHash('sha256').update(script, 'utf8').digest('base64') + "'");
+  const scriptPolicy = scriptHashes.length ? scriptHashes.join(' ') : "'self'";
+  res.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'content-security-policy': `default-src 'self'; script-src 'self' ${scriptPolicy}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`,
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'x-frame-options': 'DENY'
+  });
+  return res.end(html);
+}
 
 async function readJsonBody(req, maxBytes = 4096) {
   let body = '';
@@ -53,6 +82,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
   const askLimiter = options.askLimiter ?? createRateLimiter({ max: 20, windowMs: 60_000 });
   const moderation = options.moderation ?? createModerationService();
   const matchAnswer = options.matchAnswer ?? createMatchAnswerService();
+  const push = options.push ?? null;
   const nowFn = options.now ?? (() => new Date());
   return async (req, res) => {
     const respond = (status, body, extraHeaders = {}) => {
@@ -64,19 +94,91 @@ export function createMatchHandler(store, live = createLiveService(), prediction
     };
     // Single-process IP extraction; X-Forwarded-For is intentionally ignored unless proxy trust is added.
     const clientIp = () => req.socket?.remoteAddress || 'unknown';
-    const consumeAskLimit = () => {
-      const identity = auth ? authenticate(req, auth, nowFn()) : null;
+    const consumeAskLimit = async () => {
+      const identity = auth ? await authenticate(req, auth, nowFn()) : null;
       return askLimiter.consume(identity ? 'user:' + identity.user.id : 'ip:' + clientIp());
     };
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-        return res.end(readFileSync(new URL('../web/index.html', import.meta.url)));
+        return staticPageResponse(res, new URL('../web/index.html', import.meta.url));
       }
       if (req.method === 'GET' && url.pathname === '/demo') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-        return res.end(readFileSync(new URL('../web/demo.html', import.meta.url)));
+        return staticPageResponse(res, new URL('../web/demo.html', import.meta.url));
+      }
+      if (req.method === 'GET' && url.pathname === '/manifest.webmanifest') {
+        res.writeHead(200, { 'content-type': 'application/manifest+json; charset=utf-8' });
+        return res.end(readFileSync(new URL('../web/manifest.webmanifest', import.meta.url)));
+      }
+      if (req.method === 'GET' && url.pathname === '/sw.js') {
+        res.writeHead(200, {
+          'content-type': 'application/javascript; charset=utf-8',
+          'service-worker-allowed': '/'
+        });
+        return res.end(readFileSync(new URL('../web/sw.js', import.meta.url)));
+      }
+      if (req.method === 'GET' && url.pathname === '/icons/krikbuzz.svg') {
+        res.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=86400' });
+        return res.end(readFileSync(new URL('../web/icons/krikbuzz.svg', import.meta.url)));
+      }
+      if (url.pathname === '/api/push/vapid-public-key') {
+        if (req.method !== 'GET') return respond(405, { error: 'Method not allowed' });
+        return respond(200, {
+          configured: Boolean(push?.configured),
+          publicKey: push?.publicKey ?? null
+        });
+      }
+      if (url.pathname === '/api/push/subscribe') {
+        if (req.method !== 'POST') return respond(405, { error: 'Method not allowed' });
+        if (!push) return respond(503, { error: 'Push notifications unavailable' });
+        if (!auth) return respondAuth(503, { error: 'Authentication service unavailable' });
+        const identity = await requireAuth(req, auth, nowFn());
+        const limit = authLimiter.consume('push:' + clientIp());
+        if (!limit.allowed) {
+          return respond(429, { error: 'Too many push subscription requests' }, {
+            'retry-after': String(Math.ceil(limit.retryAfterMs / 1000))
+          });
+        }
+        const body = await readJsonBody(req);
+        const matchId = typeof body.matchId === 'string' && body.matchId ? body.matchId : 'demo';
+        if (matchId !== 'demo' && !/^\d+$/.test(matchId)) return respond(400, { error: 'Invalid match ID' });
+        if (matchId !== 'demo' && !archive?.snapshot(matchId) && !live.hasMatch?.(matchId))
+          return respond(404, { error: 'Match not found' });
+        try {
+          return respond(201, await push.subscribe({
+            endpoint: body.endpoint,
+            keys: body.keys,
+            matchId,
+            userId: identity.user.id
+          }));
+        } catch (error) {
+          if (error?.message === 'Subscription belongs to another user') {
+            return respond(403, { error: error.message });
+          }
+          if (error?.message === 'Invalid push subscription') return respond(400, { error: error.message });
+          return respond(503, { error: 'Push subscription service unavailable' });
+        }
+      }
+      if (url.pathname === '/api/push/unsubscribe') {
+        if (req.method !== 'POST') return respond(405, { error: 'Method not allowed' });
+        if (!push) return respond(503, { error: 'Push notifications unavailable' });
+        if (!auth) return respondAuth(503, { error: 'Authentication service unavailable' });
+        const identity = await requireAuth(req, auth, nowFn());
+        const limit = authLimiter.consume('push:' + clientIp());
+        if (!limit.allowed) {
+          return respond(429, { error: 'Too many push subscription requests' }, {
+            'retry-after': String(Math.ceil(limit.retryAfterMs / 1000))
+          });
+        }
+        const body = await readJsonBody(req);
+        try {
+          return respond(200, { unsubscribed: await push.unsubscribe(body.endpoint, identity.user.id) });
+        } catch (error) {
+          if (error?.message === 'Subscription belongs to another user') {
+            return respond(403, { error: error.message });
+          }
+          return respond(503, { error: 'Push subscription service unavailable' });
+        }
       }
       if (url.pathname === '/api/auth/signup') {
         if (req.method !== 'POST') return respondAuth(405, { error: 'Method not allowed' });
@@ -89,8 +191,12 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         }
         const body = await readJsonBody(req);
         const now = nowFn();
+        if (typeof auth.createUserAndSession === 'function') {
+          const created = await auth.createUserAndSession({ email: body.email, password: body.password, name: body.name }, now);
+          return respondAuth(201, { token: created.token, user: created.user });
+        }
         const user = await auth.createUser({ email: body.email, password: body.password, name: body.name }, now);
-        const { token } = auth.createSession(user.id, now);
+        const { token } = await auth.createSession(user.id, now);
         return respondAuth(201, { token, user });
       }
       if (url.pathname === '/api/auth/login') {
@@ -114,31 +220,31 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         }
         const now = nowFn();
         const user = await auth.authenticate({ email: body.email, password: body.password });
-        const { token } = auth.createSession(user.id, now);
+        const { token } = await auth.createSession(user.id, now);
         return respondAuth(200, { token, user });
       }
       if (url.pathname === '/api/auth/logout') {
         if (req.method !== 'POST') return respondAuth(405, { error: 'Method not allowed' });
         const now = nowFn();
-        const authCtx = requireAuth(req, auth, now);
-        auth.revokeSessionById(authCtx.session.id, now);
+        const authCtx = await requireAuth(req, auth, now);
+        await auth.revokeSessionById(authCtx.session.id, now);
         return respondAuth(200, { ok: true });
       }
       if (url.pathname === '/api/auth/me') {
         if (req.method !== 'GET') return respondAuth(405, { error: 'Method not allowed' });
-        const authCtx = requireAuth(req, auth, nowFn());
+        const authCtx = await requireAuth(req, auth, nowFn());
         return respondAuth(200, { user: authCtx.user });
       }
       if (url.pathname === '/api/admin/users') {
         if (req.method !== 'GET') return respondAuth(405, { error: 'Method not allowed' });
-        requireAdmin(req, auth, nowFn());
-        return respondAuth(200, { users: auth.listUsers() });
+        await requireAdmin(req, auth, nowFn());
+        return respondAuth(200, { users: await auth.listUsers() });
       }
       const adminUserRoute = /^\/api\/admin\/users\/([^/]+)$/.exec(url.pathname);
       if (adminUserRoute) {
         if (req.method !== 'PATCH') return respondAuth(405, { error: 'Method not allowed' });
         const now = nowFn();
-        const adminCtx = requireAdmin(req, auth, now);
+        const adminCtx = await requireAdmin(req, auth, now);
         let targetUserId;
         try { targetUserId = decodeURIComponent(adminUserRoute[1]); }
         catch { throw new AuthError('Invalid user ID', 400, 'INVALID_USER_ID'); }
@@ -150,39 +256,38 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         if (targetUserId === adminCtx.user.id && body.status === 'disabled') {
           throw new AuthError('Cannot disable your own admin account', 400, 'SELF_DISABLE_FORBIDDEN');
         }
-        const user = auth.updateUserStatus(targetUserId, body.status, now);
+        const user = await auth.updateUserStatus(targetUserId, body.status, now);
         return respondAuth(200, { user });
       }
       if (url.pathname === '/api/predictions/me') {
         if (req.method !== 'GET') return respondAuth(405, { error: 'Method not allowed' });
-        const authCtx = requireAuth(req, auth, nowFn());
+        const authCtx = await requireAuth(req, auth, nowFn());
         if (!predictions) return respondAuth(503, { error: 'Predictions service unavailable' });
         return respondAuth(200, {
-          overPredictions: predictions.overHistory(authCtx.user.id),
-          fixturePredictions: predictions.history(authCtx.user.id)
+          overPredictions: await predictions.overHistory(authCtx.user.id),
+          fixturePredictions: await predictions.history(authCtx.user.id)
         });
       }
       const predictionPostRoute = /^\/api\/matches\/([^/]+)\/predictions$/.exec(url.pathname);
       if (req.method === 'POST' && predictionPostRoute) {
-        const authCtx = requireAuth(req, auth, nowFn());
+        const authCtx = await requireAuth(req, auth, nowFn());
         if (!predictions) return respond(503, { error: 'Predictions service unavailable' });
-        const matchId = predictionPostRoute[1];
-        if (matchId !== 'demo') {
-          if (archive?.snapshot(matchId) || live.hasMatch?.(matchId)) {
-            return respond(400, { error: 'Over predictions are only supported for the demo match' });
-          }
-          return respond(404, { error: 'Match not found' });
-        }
+        let matchId;
+        try { matchId = decodeURIComponent(predictionPostRoute[1]); }
+        catch { return respond(400, { error: 'Invalid match ID' }); }
         const body = await readJsonBody(req);
         try {
-          predictions.submitDemoOver(
-            authCtx.user.id,
-            { innings: body.innings, over: body.over, bucket: body.bucket },
-            { userId: authCtx.user.id }
-          );
+          const prediction = { innings: body.innings, over: body.over, bucket: body.bucket };
+          if (typeof predictions.submitOver === 'function') {
+            await predictions.submitOver(matchId, authCtx.user.id, prediction, { userId: authCtx.user.id });
+          } else if (matchId === 'demo' && typeof predictions.submitDemoOver === 'function') {
+            await predictions.submitDemoOver(authCtx.user.id, prediction, { userId: authCtx.user.id });
+          } else {
+            return respond(503, { error: 'Match-specific predictions are unavailable' });
+          }
           return respond(201, {
             prediction: {
-              matchId: 'demo',
+              matchId,
               innings: body.innings,
               over: body.over,
               bucket: body.bucket
@@ -191,6 +296,11 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         } catch (error) {
           if (error.message === 'Invalid over prediction') return respond(400, { error: error.message });
           if (error.message === 'Over locked') return respond(409, { error: 'Over is locked for predictions' });
+          if (error.message === 'Prediction already submitted for this over') return respond(409, { error: error.message });
+          if (error.message === 'Provider prediction locking unavailable')
+            return respond(503, { error: 'Predictions are unavailable for provider matches because the feed cannot guarantee the over lock deadline' });
+          if (error.message === 'Provider match state is incomplete or stale')
+            return respond(503, { error: 'Provider match data is incomplete or stale; predictions are unavailable' });
           if (String(error?.message).includes('UNIQUE constraint failed')) {
             return respond(409, { error: 'Prediction already submitted for this over' });
           }
@@ -201,7 +311,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
       const chatRoute = /^\/api\/matches\/(demo|\d+)\/chat$/.exec(url.pathname);
       if (req.method === 'POST' && chatRoute) {
         const now = nowFn();
-        const authCtx = requireAuth(req, auth, now);
+        const authCtx = await requireAuth(req, auth, now);
         const matchId = chatRoute[1];
         if (matchId !== 'demo' && !archive?.snapshot(matchId) && !live.hasMatch?.(matchId)) {
           return respond(404, { error: 'Match not found' });
@@ -229,7 +339,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         if (!verdict.allowed) {
           return respond(422, { error: verdict.reason || 'Message rejected by moderation' });
         }
-        const message = chat.append(matchId, authCtx.user.id, cleanText, now, {
+        const message = await chat.append(matchId, authCtx.user.id, cleanText, now, {
           username: authCtx.user.name,
           submissionKey,
           userId: authCtx.user.id
@@ -239,7 +349,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
       const simulateRoute = /^\/api\/matches\/([^/]+)\/simulate$/.exec(url.pathname);
       if (simulateRoute) {
         if (req.method !== 'POST') return respondAuth(405, { error: 'Method not allowed' });
-        requireAdmin(req, auth, nowFn());
+        await requireAdmin(req, auth, nowFn());
         const matchId = simulateRoute[1];
         if (matchId !== 'demo') {
           if (archive?.snapshot(matchId) || live.hasMatch?.(matchId)) {
@@ -247,13 +357,13 @@ export function createMatchHandler(store, live = createLiveService(), prediction
           }
           return respondAuth(404, { error: 'Match not found' });
         }
-        const ball = store.advance();
+        const ball = await store.advance();
         options.onSimulateBall?.(ball);
         if (ball.completedOverRuns != null) {
-          predictions?.scoreOver('demo', ball.innings, ball.over, ball.completedOverRuns);
+          await predictions?.scoreOver('demo', ball.innings, ball.over, ball.completedOverRuns);
         }
         if (ball.inningsEnded) {
-          predictions?.recoverDemo(store);
+          await predictions?.recoverDemo(store);
         }
         return respondAuth(200, { ball });
       }
@@ -269,7 +379,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         if (typeof question !== 'string' || !question.trim() || question.length > 500) {
           return respond(400, { error: 'Question required' });
         }
-        const limit = consumeAskLimit();
+        const limit = await consumeAskLimit();
         if (!limit.allowed) {
           return respond(429, { error: 'Too many Ask Match requests. Try again later.' }, {
             'retry-after': String(Math.ceil(limit.retryAfterMs / 1000))
@@ -316,7 +426,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         let question;
         try { question = JSON.parse(body).question; } catch { return respond(400, { error:'Invalid JSON' }); }
         if (typeof question !== 'string' || !question.trim() || question.length > 500) return respond(400, { error:'Question required' });
-        const limit = consumeAskLimit();
+        const limit = await consumeAskLimit();
         if (!limit.allowed) {
           return respond(429, { error:'Too many Ask Match requests. Try again later.' }, {
             'retry-after': String(Math.ceil(limit.retryAfterMs / 1000))
@@ -330,16 +440,17 @@ export function createMatchHandler(store, live = createLiveService(), prediction
       }
       if (req.method !== 'GET') return respond(405, { error: 'Method not allowed' });
       if (url.pathname === '/api/matches/demo/commentary' && archive)
-        return respond(200, { commentary:archive.recentMatchCommentary('demo') });
+        return respond(200, { commentary: store.backend === 'turso'
+          ? await store.recentCommentary('demo') : archive.recentMatchCommentary('demo') });
       if (url.pathname === '/api/matches/demo/predictions' && predictions) {
-        return respond(200, predictions.overOverview(store.state('demo')));
+        return respond(200, await predictions.overOverview(store.state('demo')));
       }
       if (chatRoute && chat) {
         if (chatRoute[1] !== 'demo' && !archive?.snapshot(chatRoute[1]) && !live.hasMatch?.(chatRoute[1]))
           return respond(404, { error:'Match not found' });
         const cursor = url.searchParams.get('since') ?? '0';
         if (!/^\d+$/.test(cursor) || !Number.isSafeInteger(Number(cursor))) return respond(400, { error:'Invalid cursor' });
-        return respond(200, { messages:chat.history(chatRoute[1], Number(cursor)) });
+        return respond(200, { messages:await chat.history(chatRoute[1], Number(cursor)) });
       }
       if (url.pathname === '/api/players/search') {
         const name = url.searchParams.get('name') ?? '';
@@ -366,21 +477,25 @@ export function createMatchHandler(store, live = createLiveService(), prediction
       if (url.pathname === '/api/leaderboard' && predictions) {
         const period = url.searchParams.get('period') ?? 'overall';
         if (!['daily', 'weekly', 'overall'].includes(period)) return respond(400, { error: 'Invalid period' });
-        return respond(200, { rankings: predictions.leaderboard(period) });
+        return respond(200, { rankings: await predictions.leaderboard(period) });
       }
       const matchLeaderboardRoute = /^\/api\/matches\/([^/]+)\/leaderboard$/.exec(url.pathname);
       if (matchLeaderboardRoute && predictions) {
-        const matchId = matchLeaderboardRoute[1];
-        if (matchId !== 'demo' && !archive?.snapshot(matchId) && !live.hasMatch?.(matchId)) {
+        let matchId;
+        try { matchId = decodeURIComponent(matchLeaderboardRoute[1]); }
+        catch { return respond(400, { error: 'Invalid match ID' }); }
+        const predictionMatchExists = typeof predictions.matchExists === 'function'
+          ? await predictions.matchExists(matchId) : false;
+        if (matchId !== 'demo' && !predictionMatchExists && !archive?.snapshot(matchId) && !live.hasMatch?.(matchId)) {
           return respond(404, { error: 'Match not found' });
         }
         const period = url.searchParams.get('period') ?? 'overall';
         if (!['daily', 'weekly', 'overall'].includes(period)) return respond(400, { error: 'Invalid period' });
-        return respond(200, { rankings: predictions.leaderboard(period) });
+        return respond(200, { rankings: await predictions.leaderboardForMatch(matchId, period) });
       }
       if (url.pathname === '/api/real/matches') return respond(200, live.list());
       const recentCommentary = /^\/api\/real\/matches\/(\d+)\/commentary$/.exec(url.pathname);
-      if (recentCommentary && archive) return respond(200, { commentary:archive.recentCommentary(recentCommentary[1]) });
+      if (recentCommentary && archive) return respond(200, { commentary:await archive.recentCommentary(recentCommentary[1]) });
       const archiveRoute = /^\/api\/real\/matches\/(\d+)\/(deliveries|summary|commentary)(?:\/(\d+))?$/.exec(url.pathname);
       if (archiveRoute && archive) {
         const [,id,kind,number] = archiveRoute;
@@ -390,8 +505,8 @@ export function createMatchHandler(store, live = createLiveService(), prediction
           return respond(200, { deliveries:archive.deliveries(id,since) });
         }
         if (!number) return respond(400, { error:'Number required' });
-        if (kind === 'summary') return respond(200, archive.inningsHighlights(id, number));
-        return respond(200, { commentary:archive.commentary('sportmonks:' + id,Number(number)) });
+        if (kind === 'summary') return respond(200, await archive.inningsHighlights(id, number));
+        return respond(200, { commentary:await archive.commentary('sportmonks:' + id,Number(number)) });
       }
       const insight = /^\/api\/real\/matches\/(\d+)\/insights$/.exec(url.pathname);
       if (insight) {
@@ -442,7 +557,7 @@ export function createMatchHandler(store, live = createLiveService(), prediction
       if (error instanceof ModerationUnavailableError || error?.name === 'ModerationUnavailableError') {
         return respond(503, { error: error.message, code: error.code });
       }
-      console.error('Request handling error:', error?.message ?? 'Unknown error');
+      console.error('Request handling failed');
       return respond(500, { error: 'Internal error' });
     }
   };
@@ -452,22 +567,88 @@ export function createMatchServer(store, live, predictions, archive, chat, auth 
   return createServer(createMatchHandler(store, live, predictions, archive, chat, auth, options));
 }
 
+export function createSerializedTick(operation) {
+  let running = false;
+  return async (...args) => {
+    if (running) return false;
+    running = true;
+    try { await operation(...args); return true; }
+    finally { running = false; }
+  };
+}
+
+function createCommentaryQueues(demoQueue, providerArchive) {
+  let preferDemo = true;
+  const fromDemo = job => job ? { ...job, queue: 'demo' } : null;
+  const fromProvider = job => job ? { ...job, queue: 'provider' } : null;
+  return {
+    queueCommentary(id, seq, ball) {
+      return id === 'demo' ? demoQueue.queueCommentary(id, seq, ball) : providerArchive.queueCommentary(id, seq, ball);
+    },
+    async nextCommentaryJob() {
+      const [demo, provider] = await Promise.all([
+        demoQueue.nextCommentaryJob(), Promise.resolve(providerArchive.nextCommentaryJob())
+      ]);
+      if (demo && provider) {
+        const job = preferDemo ? fromDemo(demo) : fromProvider(provider);
+        preferDemo = !preferDemo;
+        return job;
+      }
+      return fromDemo(demo) ?? fromProvider(provider);
+    },
+    nextSummaryJob: () => providerArchive.nextSummaryJob(),
+    nextCommentaryTime: async () => {
+      const [demo, provider] = await Promise.all([
+        demoQueue.nextCommentaryTime(), Promise.resolve(providerArchive.nextCommentaryTime())
+      ]);
+      const times = [demo, provider].filter(Number.isFinite);
+      return times.length ? Math.min(...times) : null;
+    },
+    commentaryCooldown: async () => Math.max(
+      Number(await demoQueue.commentaryCooldown()) || 0,
+      Number(providerArchive.commentaryCooldown()) || 0
+    ),
+    async setCommentaryCooldown(until) {
+      await Promise.all([demoQueue.setCommentaryCooldown(until), Promise.resolve(providerArchive.setCommentaryCooldown(until))]);
+    },
+    deferSummaryJob: (...args) => providerArchive.deferSummaryJob(...args),
+    completeSummaryJob: (...args) => providerArchive.completeSummaryJob(...args),
+    deferCommentaryJob(job, text, at) {
+      return job.queue === 'demo' ? demoQueue.deferCommentaryJob(job, text, at) : providerArchive.deferCommentaryJob(job, text, at);
+    },
+    completeCommentaryJob(job, text, source) {
+      return job.queue === 'demo' ? demoQueue.completeCommentaryJob(job, text, source) : providerArchive.completeCommentaryJob(job, text, source);
+    }
+  };
+}
+
 async function startApplication() {
   const config = readConfig();
   const authConfig = readAuthConfig();
+  let store, predictions, archive, auth, worker, live, chat, server, ballHub, push, pubsub;
+  let poll, timer, settlement, sessionCleanup;
+  try {
   if (config.databasePath !== ':memory:') {
     mkdirSync(dirname(config.databasePath), { recursive: true });
   }
-  const store = openStore(config.databasePath);
-  const predictions = openPredictions(config.databasePath);
-  predictions.recoverDemo(store);
-  const archive = openScoreArchive(config.databasePath);
-  const auth = openAuth(config.databasePath, {
+  store = await openStore(config.databasePath, { backend: config.databaseBackend, env: process.env });
+  predictions = config.databaseBackend === 'turso'
+    ? createTursoPredictions(getTursoClient({ env: process.env }), store)
+    : openPredictions(config.databasePath);
+  await predictions.recoverDemo(store);
+  archive = config.databaseBackend === 'turso'
+    ? await openTursoScoreArchive({ client: getTursoClient({ env: process.env }) })
+    : openScoreArchive(config.databasePath);
+  await predictions.recoverProvider?.(archive);
+  const authOptions = {
     sessionSecret: authConfig.sessionSecret,
     sessionTtlMs: authConfig.sessionTtlMs,
     isProduction: authConfig.isProduction
-  });
-  auth.purgeExpiredSessions();
+  };
+  auth = config.databaseBackend === 'turso'
+    ? await openTursoAuth({ client: getTursoClient({ env: process.env }), ...authOptions })
+    : openAuth(config.databasePath, authOptions);
+  await auth.purgeExpiredSessions();
   await bootstrapAdminFromEnv(auth);
   const authLimiter = createRateLimiter({
     max: authConfig.authRateLimitMax,
@@ -483,55 +664,80 @@ async function startApplication() {
   });
   const chatLimiter = createRateLimiter({ max: 5, windowMs: 10_000 });
   const moderation = createModerationService({ isProduction: authConfig.isProduction });
-  const worker = createCommentaryWorker(archive);
-  let ballHub;
-  const live = createLiveService(undefined, (fixture, state) => {
-    archive.observe(fixture);
+  push = config.databaseBackend === 'turso'
+    ? await openTursoPushService({ client: getTursoClient({ env: process.env }) })
+    : openPushService(config.databasePath);
+  pubsub = createPubSub({ logger: message => console.warn(message) });
+  worker = createCommentaryWorker(archive);
+  live = createLiveService(undefined, async (fixture, state) => {
+    const changes = await archive.observe(fixture);
+    await predictions.recoverProvider?.(archive, fixture.id, changes);
     worker.wake();
+    for (const change of changes) {
+      if (change.ball?.wicket === true || change.ball?.wicket === 1) {
+        notifyWicketWithoutBlocking(push, String(fixture.id), {
+          ...change.ball, seq: Number(change.deliverySeq ?? change.seq)
+        });
+      }
+    }
     ballHub?.publishReal(fixture.id, fixture, state);
   }, {
     snapshots:()=>archive.snapshots(), snapshotTime:id=>archive.snapshotTime(id),
     onUnchanged:(id,state)=>archive.touchSnapshot(id,state.updatedAt),
-    onHealth:(id, match, state)=>ballHub?.publishReal(id, match, state),
+    onHealth:(id, match, state)=>{
+      if (state.stale) {
+        try { Promise.resolve(archive.markProviderStale?.(id, state.updatedAt ?? new Date().toISOString(), 'provider_unavailable')).catch(() => {}); }
+        catch { /* Health reporting must not fail the live polling path. */ }
+      }
+      ballHub?.publishReal(id, match, state);
+    },
     log:message=>console.warn(message)
   });
   worker.wake();
-  const poll = live.start();
-  const chat = openChat(config.databasePath, message => ballHub?.publishChat(message));
-  const server = createMatchServer(store, live, predictions, archive, chat, auth, {
+  poll = live.start();
+  chat = config.databaseBackend === 'turso'
+    ? await openTursoChat({ client: getTursoClient({ env: process.env }), onMessage: message => ballHub?.publishChat(message) })
+    : openChat(config.databasePath, message => ballHub?.publishChat(message));
+  server = createMatchServer(store, live, predictions, archive, chat, auth, {
     authLimiter,
     loginEmailLimiter,
     askLimiter,
     chatLimiter,
     moderation,
-    onSimulateBall: ball => { ballHub?.publish(ball); worker.wake(); }
+    push,
+    onSimulateBall: ball => {
+      ballHub?.publish(ball);
+      worker.wake();
+      if (ball.wicket) notifyWicketWithoutBlocking(push, 'demo', ball);
+    }
   });
-  const sessionCleanup = setInterval(() => {
-    try { auth.purgeExpiredSessions(); } catch {}
+  sessionCleanup = setInterval(async () => {
+    try { await auth.purgeExpiredSessions(); } catch {}
   }, 3600_000);
   sessionCleanup.unref();
-  ballHub = attachBallHub(server, store, { archive, live, chat });
+  ballHub = attachBallHub(server, store, { archive, live, chat, pubsub });
   let settling = false;
-  const settlement = setInterval(async () => {
+  settlement = setInterval(async () => {
     if (settling || !live.configured) return;
     settling = true;
     try {
-      for (const id of predictions.pendingFixtures()) {
+      for (const id of await predictions.pendingFixtures()) {
         const item = live.list().matches.find(m => m.id === id);
         if (item?.status !== 'completed') continue;
         try {
           const detail = await live.detail(id);
-          if (detail) predictions.evaluate(detail);
-        } catch (error) { console.error('Prediction settlement unavailable', error.message); }
+          if (detail) await predictions.evaluate(detail);
+        } catch { console.error('Prediction settlement unavailable'); }
       }
     } finally { settling = false; }
   }, 30000);
-  const timer = setInterval(() => {
-    try { const ball = store.advance(); ballHub.publish(ball); worker.wake();
-      if (ball.completedOverRuns != null) predictions.scoreOver('demo', ball.innings, ball.over, ball.completedOverRuns);
-      if (ball.inningsEnded) predictions.recoverDemo(store);
-    } catch (error) { console.error(error); }
-  }, 3000);
+  const tick = createSerializedTick(async () => {
+    const ball = await store.advance(); ballHub.publish(ball); worker.wake();
+      if (ball.wicket) notifyWicketWithoutBlocking(push, 'demo', ball);
+      if (ball.completedOverRuns != null) await predictions.scoreOver('demo', ball.innings, ball.over, ball.completedOverRuns);
+      if (ball.inningsEnded) await predictions.recoverDemo(store);
+  });
+  timer = setInterval(() => { tick().catch(() => console.error('Demo simulator tick failed')); }, 3000);
   server.listen(config.port, '0.0.0.0', () => console.log('Krikbuzz Live listening on 0.0.0.0:' + config.port));
   let stopping = false;
   const stop = () => {
@@ -540,28 +746,62 @@ async function startApplication() {
     console.log('Krikbuzz Live shutting down');
     live.close();
     ballHub.close();
+    pubsub.close();
+    push?.close();
     clearInterval(timer);
     clearInterval(poll);
     clearInterval(settlement);
     clearInterval(sessionCleanup);
     server.close(async () => {
       await worker.close();
-      store.close(); predictions.close(); archive.close(); chat.close(); auth.close();
+      if (config.databaseBackend === 'turso') await closeTursoClient();
+      else { await store.close(); await predictions.close(); archive.close(); await chat.close(); auth.close(); }
       console.log('Krikbuzz Live stopped');
     });
   };
   server.on('error', error => {
-    console.error('HTTP server failed: ' + error.message);
+    const safeCode = ['EADDRINUSE', 'EACCES', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT'].includes(error?.code)
+      ? error.code : 'HTTP_SERVER_ERROR';
+    console.error('HTTP server failed (' + safeCode + ')');
     process.exitCode = 1;
     stop();
   });
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
+  } catch (error) {
+    if (timer) clearInterval(timer);
+    if (poll) clearInterval(poll);
+    if (settlement) clearInterval(settlement);
+    if (sessionCleanup) clearInterval(sessionCleanup);
+    try { live?.close(); } catch {}
+    try { ballHub?.close(); } catch {}
+    try { pubsub?.close(); } catch {}
+    try { push?.close?.(); } catch {}
+    if (server?.listening) {
+      try { await new Promise(resolve => server.close(resolve)); } catch {}
+    }
+    try { await worker?.close(); } catch {}
+    if (config.databaseBackend === 'turso') {
+      try { await closeTursoClient(); } catch {}
+    } else {
+      for (const resource of [chat, auth, archive, predictions, store]) {
+        try { await resource?.close?.(); } catch {}
+      }
+    }
+    throw error;
+  }
 }
 
 if (import.meta.main) {
   startApplication().catch(error => {
-    console.error('Krikbuzz Live startup failed: ' + error.message);
+    if (error?.code === 'ADMIN_BOOTSTRAP_REQUIRES_TRUSTED_PROVISIONING') {
+      console.error('Admin bootstrap requires explicit trusted provisioning for the existing account');
+      process.exitCode = 1;
+      return;
+    }
+    const safeCode = ['EADDRINUSE', 'EACCES', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT'].includes(error?.code)
+      ? error.code : 'STARTUP_ERROR';
+    console.error('Krikbuzz Live startup failed (' + safeCode + ')');
     process.exitCode = 1;
   });
 }

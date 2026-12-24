@@ -5,12 +5,32 @@ export function readConfig(env = process.env) {
   }
   const databasePath = env.DATABASE_PATH ?? 'krikbuzz.sqlite';
   if (!databasePath.trim()) throw new Error('DATABASE_PATH must be a nonempty file path');
+  const databaseBackend = (env.DATABASE_BACKEND ?? 'sqlite').trim().toLowerCase();
+  if (!['sqlite', 'turso'].includes(databaseBackend)) {
+    throw new Error('DATABASE_BACKEND must be either sqlite or turso');
+  }
+  if (databaseBackend === 'turso') {
+    if (!env.TURSO_DATABASE_URL?.trim()) {
+      throw new Error('TURSO_DATABASE_URL is required when DATABASE_BACKEND=turso');
+    }
+    if (!env.TURSO_AUTH_TOKEN?.trim()) {
+      throw new Error('TURSO_AUTH_TOKEN is required when DATABASE_BACKEND=turso');
+    }
+  }
   const newsUrl = env.NEWS_RSS_URL ?? '';
   const publisher = env.NEWS_PUBLISHER ?? '';
   if (Boolean(newsUrl) !== Boolean(publisher)) {
     throw new Error('NEWS_RSS_URL and NEWS_PUBLISHER must be configured together');
   }
-  return { port, databasePath };
+  return { port, databasePath, databaseBackend };
+}
+
+/** Reject unknown backend names; both explicit adapters are now wired at startup. */
+export function assertApplicationBackendSupported(config) {
+  if (!['sqlite', 'turso'].includes(config?.databaseBackend)) {
+    throw new Error('Application database backend is unsupported');
+  }
+  return config;
 }
 
 /** Read and validate authentication and rate-limit configuration. */
