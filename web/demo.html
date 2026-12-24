@@ -74,7 +74,7 @@
             
             <!-- Left: Brand Logo -->
             <div class="flex items-center gap-3 shrink-0">
-                <a href="#" class="flex items-center gap-2.5 group">
+                <a href="/" class="flex items-center gap-2.5 group">
                     <!-- Stylized Cricket Batsman Icon -->
                     <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center shadow-lg shadow-blue-900/40 border border-blue-400/20">
                         <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -97,29 +97,29 @@
 
             <!-- Center: Navigation Tabs -->
             <nav class="hidden md:flex items-center gap-2 h-full">
-                <button onclick="switchNavTab(this)" class="nav-tab relative h-full px-4 flex items-center gap-2 text-sm font-semibold text-blue-400 border-b-2 border-blue-500 transition-colors">
+                <a href="/" class="nav-tab relative h-full px-4 flex items-center gap-2 text-sm font-semibold text-blue-400 border-b-2 border-blue-500 transition-colors">
                     <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
                         <path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z"/>
                     </svg>
                     Home
                     <span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/30">Live</span>
-                </button>
-                <button onclick="switchNavTab(this)" class="nav-tab relative h-full px-4 flex items-center gap-2 text-sm font-medium text-slate-400 hover:text-slate-200 border-b-2 border-transparent transition-colors">
+                </a>
+                <a href="/#matches" class="nav-tab relative h-full px-4 flex items-center gap-2 text-sm font-medium text-slate-400 hover:text-slate-200 border-b-2 border-transparent transition-colors">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
                     </svg>
                     Matches
-                </button>
+                </a>
             </nav>
 
             <!-- Right: Actions & Live Pill -->
             <div class="flex items-center gap-2 sm:gap-3">
-                <button onclick="showToast('Leaderboard opens with ranked prediction points (Demo).')" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-[#0f1d33] hover:bg-slate-800 border border-slate-700/80 transition-colors">
+                <a href="/#leaderboard" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-[#0f1d33] hover:bg-slate-800 border border-slate-700/80 transition-colors">
                     <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
                     </svg>
                     Leaderboard
-                </button>
+                </a>
                 <button onclick="focusAuthCard()" id="navAccountBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-[#0f1d33] hover:bg-slate-800 border border-slate-700/80 transition-colors">
                     Account
                 </button>

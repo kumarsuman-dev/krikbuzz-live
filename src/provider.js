@@ -31,12 +31,13 @@ export function normalizeFixture(raw, liveIds = new Set()) {
       totalRuns: b.score?.total_runs ?? null, batterRuns: b.score?.batsman_runs ?? null,
       legal: flag(b.score?.is_legal)
     }));
-  const status = liveIds.has(String(raw.id)) || raw.live === true ? "live"
-      : /finished|result|won|draw|abandon|cancel|no result/i.test(raw.status ?? "") ? "completed" : "upcoming";
+  const isCompleted = /finished|result|won by|draw|abandon|cancel|no result/i.test(raw.note || raw.status || '');
+  const status = isCompleted ? 'completed'
+    : (liveIds.has(String(raw.id)) || raw.live === true) ? 'live'
+    : 'upcoming';
   return {
     id: String(raw.id), source: 'sportmonks', winnerId: raw.winner_team_id ?? null,
-    status: liveIds.has(String(raw.id)) || raw.live === true ? 'live'
-      : /finished|result|won|draw|abandon|cancel|no result/i.test(raw.status ?? '') ? 'completed' : 'upcoming',
+    status,
     statusText: raw.note || raw.status || 'Status unavailable',
     startsAt: raw.starting_at ? (/Z$|[+-]\d\d:\d\d$/.test(raw.starting_at) ? raw.starting_at : raw.starting_at.replace(' ', 'T') + 'Z') : null, format: raw.type ?? null,
     league: raw.league?.name ?? null, venue: raw.venue?.name ?? null,
@@ -51,25 +52,56 @@ export function normalizeFixture(raw, liveIds = new Set()) {
 }
 
 export function createProvider(token, fetcher = fetch) {
+  const rawTokens = [];
+  if (typeof token === 'string') {
+    for (const part of token.split(',')) {
+      if (part.trim()) rawTokens.push(part.trim());
+    }
+  }
+  if (token === process.env.CRICKET_API_TOKEN) {
+    for (const extra of [process.env.CRICKET_API_TOKEN_2, process.env.CRICKET_API_TOKEN_3, process.env.CRICKET_API_TOKEN_4]) {
+      if (typeof extra === 'string' && extra.trim()) rawTokens.push(extra.trim());
+    }
+  }
+  const tokens = [...new Set(rawTokens)];
+  let currentIndex = 0;
+
   async function request(path, params = {}) {
-    if (!token) throw new Error('CRICKET_API_TOKEN is not configured');
-    const url = new URL(path, BASE);
-    url.searchParams.set('api_token', token);
-    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    const response = await fetcher(url, { signal: AbortSignal.timeout(15000) });
-    if (!response.ok) {
-      const error = new Error('Cricket provider request failed');
+    if (!tokens.length) throw new Error('CRICKET_API_TOKEN is not configured');
+    let lastError;
+    for (let attempt = 0; attempt < tokens.length; attempt++) {
+      const idx = (currentIndex + attempt) % tokens.length;
+      const url = new URL(path, BASE);
+      url.searchParams.set('api_token', tokens[idx]);
+      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+      const response = await fetcher(url, { signal: AbortSignal.timeout(15000) });
+      if (response.ok) {
+        currentIndex = idx;
+        const body = await response.json();
+        if (!body || body.data == null) throw new Error('Invalid provider response');
+        return body;
+      }
+      let errDetail = '';
+      try {
+        const errBody = await response.json();
+        const msg = errBody?.message?.message ?? errBody?.message ?? errBody?.error;
+        if (typeof msg === 'string' && msg) errDetail = ': ' + msg;
+      } catch {}
+      const error = new Error('Cricket provider request failed' + errDetail);
       error.status = response.status;
       error.retryAfter = Number(response.headers.get('retry-after')) || 60;
+      lastError = error;
+      if (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 429) {
+        currentIndex = (idx + 1) % tokens.length;
+        continue;
+      }
       throw error;
     }
-    const body = await response.json();
-    if (!body || body.data == null) throw new Error('Invalid provider response');
-    return body;
+    throw lastError;
   }
   const baseIncludes = 'localteam,visitorteam,league,runs';
   return {
-    configured: Boolean(token),
+    configured: tokens.length > 0,
     async scorecard(id) {
       if (!/^\d+$/.test(id)) throw new Error('Invalid fixture');
       const { data } = await request('fixtures/' + id, { include: baseIncludes + ',batting.batsman,bowling.bowler' });
@@ -128,9 +160,23 @@ export function createProvider(token, fetcher = fetch) {
     },
     async detail(id) {
       if (!/^\d+$/.test(id)) throw new Error('Invalid fixture id');
-      const result = await request('fixtures/' + id, {
-        include: baseIncludes + ',venue,batting.batsman,bowling.bowler,lineup.player,balls.batsman,balls.bowler,balls.score'
-      });
+      const includeTiers = [
+        baseIncludes + ',venue,batting.batsman,bowling.bowler,lineup.player,balls.batsman,balls.bowler,balls.score',
+        baseIncludes + ',venue,batting.batsman,bowling.bowler',
+        baseIncludes
+      ];
+      let result;
+      let lastError;
+      for (const include of includeTiers) {
+        try {
+          result = await request('fixtures/' + id, { include });
+          break;
+        } catch (error) {
+          lastError = error;
+          if (error?.status !== 400) throw error;
+        }
+      }
+      if (!result) throw lastError;
       if (String(result.data.id) !== String(id)) throw new Error('Unexpected fixture response');
       return normalizeFixture(result.data);
     }

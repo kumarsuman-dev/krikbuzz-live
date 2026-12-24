@@ -66,6 +66,15 @@ export function createLiveService(provider = createProvider(process.env.CRICKET_
         return detail;
       } catch (error) {
         if (stopping) return null;
+        const listMatch = list.find(m => String(m.id) === String(id));
+        if (error.status === 400 && listMatch) {
+          const state = { updatedAt: new Date().toISOString(), stale: false, error: null };
+          details.set(id, listMatch);
+          health.set(id, state);
+          retryAt.set(id, Date.now() + 30000);
+          publish(id, listMatch, state);
+          return listMatch;
+        }
         const message = report(error, 'fixture ' + id);
         if (error.status === 429) {
           failure = message;

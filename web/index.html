@@ -72,6 +72,13 @@ summary:focus-visible,select:focus-visible{outline:3px solid #65c2ff;outline-off
   .rate{padding:6px 2px}.rate span{font-size:.68rem}
   .comment-list li{grid-template-columns:minmax(0,1fr)}
 }
+.hero-slider{position:relative;user-select:none;touch-action:pan-y}
+.hero-slider.draggable{cursor:grab}
+.hero-slider.dragging{cursor:grabbing}
+.slider-btn{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:36px;height:36px;border-radius:999px;border:1px solid #3f6ea0;background:#0a2240d9;color:#e8f1fc;font-size:1.25rem;line-height:1;display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s}
+.slider-btn:hover{background:#153e6c}
+.slider-prev{left:12px}
+.slider-next{right:12px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -609,12 +616,48 @@ function renderList() {
 }
 function renderHome() {
   $('tabs').hidden=true;
-  const c=$('content'), live=matches.find(m=>m.status==='live');
+  const c=$('content');
+  const liveMatches=matches.filter(m=>m.status==='live');
+  let liveIndex=Math.max(0, liveMatches.findIndex(m=>m.id===homeKey));
+  const live=liveMatches[liveIndex]??null;
   c.replaceChildren();
   document.body.classList.toggle('has-live',Boolean(live)&&!listStale);
   homeKey=live?.id??null;
   homeNeedsRefresh=false;
-  let hero=scoreHero(live,true,listStale); c.append(hero);
+  const slider=node('div',null,'hero-slider'+(liveMatches.length>1?' draggable':''));
+  let hero=scoreHero(live,true,listStale);
+  slider.append(hero);
+  if(liveMatches.length>1) {
+    const goTo=idx=>{
+      const nextIdx=(idx+liveMatches.length)%liveMatches.length;
+      if(nextIdx===liveIndex) return;
+      stream?.close(); stream=null;
+      homeKey=liveMatches[nextIdx].id;
+      renderHome();
+    };
+    const prev=node('button','‹','slider-btn slider-prev');
+    prev.type='button'; prev.setAttribute('aria-label','Previous live match');
+    prev.onclick=e=>{ e.stopPropagation(); goTo(liveIndex-1); };
+    const next=node('button','›','slider-btn slider-next');
+    next.type='button'; next.setAttribute('aria-label','Next live match');
+    next.onclick=e=>{ e.stopPropagation(); goTo(liveIndex+1); };
+    slider.append(prev,next);
+    let dragStartX=null;
+    slider.addEventListener('pointerdown',e=>{
+      if(e.target.closest('button,a')) return;
+      dragStartX=e.clientX;
+      slider.classList.add('dragging');
+    });
+    slider.addEventListener('pointerup',e=>{
+      if(dragStartX==null) return;
+      const dx=e.clientX-dragStartX;
+      dragStartX=null;
+      slider.classList.remove('dragging');
+      if(Math.abs(dx)>45) goTo(dx<0?liveIndex+1:liveIndex-1);
+    });
+    slider.addEventListener('pointercancel',()=>{ dragStartX=null; slider.classList.remove('dragging'); });
+  }
+  c.append(slider);
   const desk=node('div',null,'desk'), main=node('div',null,'desk-main'), side=node('div',null,'desk-side');
   const commentary=node('section',null,'card');
   commentary.dataset.commentaryMatch=live?.id??'';
