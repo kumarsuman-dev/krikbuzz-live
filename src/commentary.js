@@ -1,3 +1,5 @@
+import { callGeminiWithFailover, parseGeminiJson, resolveGeminiKeys, resolveGeminiModels } from './gemini.js';
+
 // Commentary is produced after delivery persistence and never awaited by the score path.
 export function factualLine(ball) {
   if (ball.wicket === true || ball.wicket === 1) return 'Wicket on the delivery.';
@@ -66,8 +68,8 @@ export function validateCommentary(text, facts) {
 }
 
 export function createCommentaryWorker(archive, key = process.env.GEMINI_API_KEY, fetcher = fetch, options = {}) {
-  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const keys = resolveGeminiKeys(key);
+  const models = resolveGeminiModels(options.model ?? process.env.GEMINI_MODEL);
   const queue = [];
   const durable = typeof archive.nextCommentaryJob === 'function';
   let running = false, stopping = false, finish, retry, cooldown=0;
@@ -99,19 +101,20 @@ export function createCommentaryWorker(archive, key = process.env.GEMINI_API_KEY
         const line = candidates[0] ?? '';
         let text = line, source = 'factual';
         let summaryResult=summaryJob ? {...job.data, source:'factual'} : null;
-        if (key && (summaryJob || allowed.length)) {
+        if (keys.length && (summaryJob || allowed.length)) {
           let transient=false, delay=retryDelay * 2 ** (job.attempts ?? 0);
           try {
-            const response = await fetcher(endpoint, {
-              method:'POST', signal:AbortSignal.timeout(options.timeoutMs ?? 15000),
-              headers:{authorization:'Bearer ' + key, 'content-type':'application/json'},
-              body:JSON.stringify({ model,
-                response_format:{type:'json_object'}, messages:[
-                  {role:'system',content:summaryJob
-                    ? 'Order the supplied factual innings highlights by importance, keeping index 0 first. Return JSON with an order array containing every index once.'
-                    : 'Write one short cricket sentence using the recorded facts. Use one of these forms with the supplied values: "A wicket fell on the delivery.", "Wicket on the delivery.", "The delivery added N extras.", "BATTER scored N runs.", "BOWLER bowled to BATTER, who scored N runs.", or "The delivery added N runs." Use singular run for 1. Return JSON with a commentary string.'},
-                  {role:'user',content:JSON.stringify(summaryJob ? candidates : facts)}
-                ] })
+            const { response } = await callGeminiWithFailover({
+              keys,
+              models,
+              fetcher,
+              timeoutMs: options.timeoutMs ?? 15000,
+              messages: [
+                {role:'system',content:summaryJob
+                  ? 'Order the supplied factual innings highlights by importance, keeping index 0 first. Return JSON with an order array containing every index once.'
+                  : 'Write one short cricket sentence using the recorded facts. Use one of these forms with the supplied values: "A wicket fell on the delivery.", "Wicket on the delivery.", "The delivery added N extras.", "BATTER scored N runs.", "BOWLER bowled to BATTER, who scored N runs.", or "The delivery added N runs." Use singular run for 1. Return JSON with a commentary string.'},
+                {role:'user',content:JSON.stringify(summaryJob ? candidates : facts)}
+              ]
             });
             if (response.status===429 || response.status>=500) {
               transient=true;
@@ -123,8 +126,9 @@ export function createCommentaryWorker(archive, key = process.env.GEMINI_API_KEY
               }
             } else if (response.ok) {
               const result = await response.json();
-              const selection = JSON.parse(result.choices[0].message.content);
-              if (summaryJob) {
+              const selection = parseGeminiJson(result?.choices?.[0]?.message?.content);
+              if (!selection) { transient = true; }
+              else if (summaryJob) {
                 const order=selection.order;
                 if (Array.isArray(order) && order.length===candidates.length && order[0]===0 &&
                     new Set(order).size===order.length && order.every(i=>Number.isInteger(i) && i>=0 && i<candidates.length)) {

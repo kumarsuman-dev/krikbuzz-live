@@ -222,14 +222,8 @@
                     </div>
 
                     <!-- Status Line -->
-                    <div class="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-[#091322] border border-slate-800 text-xs font-medium text-blue-300 mb-4">
-                        <span>Innings 1</span>
-                        <span class="text-slate-600">·</span>
-                        <span>Over 17</span>
-                        <span class="text-slate-600">·</span>
-                        <span class="text-emerald-400">Current over open</span>
-                        <span class="text-slate-600">·</span>
-                        <span>Next over 18</span>
+                    <div id="predStatusLine" class="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-[#091322] border border-slate-800 text-xs font-medium text-blue-300 mb-4">
+                        <span>Loading over status…</span>
                     </div>
 
                     <!-- Interactive Bucket Buttons -->
@@ -480,6 +474,8 @@
         let deliveries = [];
         let lastSeq = 0;
         let currentMatchState = null;
+        let predOverview = null;
+        let commentaryMap = new Map();
         let ws = null;
         let reconnectTimer = null;
         let activeFloatingEmojis = 0;
@@ -633,17 +629,21 @@
                     badgeClass = 'bg-blue-500/15 text-blue-300 border-blue-500/25';
                 }
 
+                const commentText = commentaryMap.get(d.seq);
                 return `
-                    <div class="relative flex items-center justify-between gap-3 py-2.5 px-3 rounded-xl bg-[#091322]/70 hover:bg-[#091322] border border-slate-800/80 transition-colors">
-                        <span class="absolute -left-[22px] w-2.5 h-2.5 rounded-full ${isWicket ? 'bg-red-400' : runs === 6 ? 'bg-purple-400' : runs === 4 ? 'bg-cyan-400' : 'bg-blue-500'} ring-4 ring-[#0f1d33]"></span>
-                        <div class="text-sm text-slate-200 leading-snug">
-                            <span class="font-semibold text-white">Ball ${d.seq}</span>
-                            <span class="text-slate-500 mx-1">·</span>
-                            <span class="text-slate-300">${escapeHtml(d.batsman || d.batter || 'Batter')}</span>
+                    <div class="relative flex flex-col gap-1 py-2.5 px-3 rounded-xl bg-[#091322]/70 hover:bg-[#091322] border border-slate-800/80 transition-colors">
+                        <span class="absolute -left-[22px] top-4 w-2.5 h-2.5 rounded-full ${isWicket ? 'bg-red-400' : runs === 6 ? 'bg-purple-400' : runs === 4 ? 'bg-cyan-400' : 'bg-blue-500'} ring-4 ring-[#0f1d33]"></span>
+                        <div class="flex items-center justify-between gap-3">
+                            <div class="text-sm text-slate-200 leading-snug">
+                                <span class="font-semibold text-white">Ball ${d.seq}</span>
+                                <span class="text-slate-500 mx-1">·</span>
+                                <span class="text-slate-300">${escapeHtml(d.batsman || d.batter || 'Batter')}</span>
+                            </div>
+                            <span class="shrink-0 text-xs font-bold px-2.5 py-1 rounded-lg border ${badgeClass}">
+                                ${badgeText}
+                            </span>
                         </div>
-                        <span class="shrink-0 text-xs font-bold px-2.5 py-1 rounded-lg border ${badgeClass}">
-                            ${badgeText}
-                        </span>
+                        ${commentText ? `<p class="text-[11px] text-slate-400 leading-snug">${escapeHtml(commentText)}</p>` : ''}
                     </div>
                 `;
             }).join('');
@@ -727,14 +727,22 @@
                 try {
                     const msg = JSON.parse(event.data);
                     if (msg.type === 'ball' && msg.seq > lastSeq) {
+                        const prevOver = Math.floor((currentMatchState?.score?.legalBalls ?? 0) / 6);
+                        const prevInnings = currentMatchState?.innings ?? 1;
                         lastSeq = msg.seq;
                         deliveries.push(msg);
                         if (deliveries.length > 120) deliveries.shift();
                         updateScoreboard({ innings: msg.innings, score: msg.score, target: msg.target });
-                        document.getElementById('matchBatters').textContent = `${msg.batsman || 'Batter'} vs ${msg.bowler || 'Bowler'}`;
+                        document.getElementById('matchBatters').textContent = `${msg.batter || msg.batsman || 'Batter'} vs ${msg.bowler || 'Bowler'}`;
                         renderBallByBall();
                         renderMomentumGraph();
                         void saveOfflineDemo();
+                        const newOver = Math.floor((msg.score?.legalBalls ?? 0) / 6);
+                        if (newOver !== prevOver || msg.innings !== prevInnings || msg.completedOverRuns != null || msg.seq % 3 === 0) {
+                            void loadPredictionsOverview();
+                            if (currentUser) void loadMyPredictions();
+                            void loadDemoCommentary();
+                        }
                     } else if (msg.type === 'chat' && msg.message) {
                         if (!chatMessages.some(m => m.id === msg.message.id)) {
                             chatMessages.push(msg.message);
@@ -831,7 +839,8 @@
             document.getElementById('chatInput').placeholder = 'Write a message to fan chat...';
             document.getElementById('chatSendBtn').disabled = false;
             document.getElementById('chatHelper').textContent = `Posting as ${user.email}`;
-            document.getElementById('predictionsHelper').textContent = `Signed in as ${user.email}. Pick a run bucket for the next over above.`;
+            document.getElementById('predictionsHelper').textContent = `Signed in as ${user.email}. Pick a run bucket for the open over above.`;
+            void loadMyPredictions();
         }
 
         // Handle Sign Out
@@ -861,7 +870,110 @@
             if (!currentUser && emailInput) emailInput.focus();
         }
 
-        // Over Predictions (Real Backend API)
+        async function loadDemoCommentary() {
+            try {
+                const res = await fetch('/api/matches/demo/commentary');
+                if (!res.ok) return;
+                const data = await res.json();
+                for (const item of data.commentary ?? []) {
+                    if (item?.seq != null && item?.text) commentaryMap.set(Number(item.seq), item.text);
+                }
+                renderBallByBall();
+            } catch {}
+        }
+
+        function renderPredictionsStatus() {
+            const el = document.getElementById('predStatusLine');
+            if (!el) return;
+            if (!predOverview) {
+                el.textContent = 'Over status unavailable';
+                return;
+            }
+            const inn = predOverview.innings ?? 1;
+            const cur = Number(predOverview.currentOver ?? 0);
+            const next = predOverview.nextOver;
+            const locked = Boolean(predOverview.currentLocked);
+            const targetDisplay = locked ? (next != null ? next + 1 : null) : (cur + 1);
+            const stateText = locked
+                ? (next != null ? `Current over locked · Predicting Over ${next + 1}` : 'Final over locked')
+                : `Over ${cur + 1} open for picks`;
+            el.innerHTML = `
+                <span>Innings ${inn}</span>
+                <span class="text-slate-600">·</span>
+                <span>Over ${cur + 1}</span>
+                <span class="text-slate-600">·</span>
+                <span class="${locked ? 'text-amber-300' : 'text-emerald-400'}">${stateText}</span>
+                ${targetDisplay != null ? `<span class="text-slate-600">·</span><span class="text-blue-200">Target: Over ${targetDisplay}</span>` : ''}
+            `;
+        }
+
+        async function loadPredictionsOverview() {
+            try {
+                const res = await fetch('/api/matches/demo/predictions');
+                if (!res.ok) return;
+                predOverview = await res.json();
+                renderPredictionsStatus();
+                if (!currentUser) {
+                    const list = document.getElementById('predictionsList');
+                    const rows = predOverview.rows ?? [];
+                    if (list && rows.length) {
+                        list.innerHTML = rows.slice(-4).reverse().map(r => `
+                            <div class="flex items-center justify-between text-xs py-1">
+                                <span class="text-slate-300">Inn ${r.innings} · Over ${Number(r.over) + 1} · Bucket ${escapeHtml(r.bucket)}</span>
+                                <span class="text-blue-300 font-semibold">${r.predictions} pick(s)</span>
+                            </div>
+                        `).join('');
+                    }
+                }
+            } catch {}
+        }
+
+        async function loadMyPredictions() {
+            const token = sessionStorage.getItem('krikbuzz_token');
+            if (!token) return;
+            try {
+                const res = await fetch('/api/predictions/me', { headers: { authorization: 'Bearer ' + token } });
+                if (res.status === 401) {
+                    sessionStorage.removeItem('krikbuzz_token');
+                    return;
+                }
+                if (!res.ok) return;
+                const data = await res.json();
+                const mine = (data.overPredictions ?? []).filter(r => r.match_id === 'demo');
+                predictions = mine.slice().reverse().map(r => ({
+                    innings: r.innings,
+                    over: Number(r.over_number),
+                    bucket: r.bucket,
+                    points: r.points,
+                    settledAt: r.settled_at
+                }));
+                const totalPoints = mine.reduce((sum, r) => sum + (Number(r.points) || 0), 0);
+                const pointsEl = document.getElementById('userPoints');
+                const picksEl = document.getElementById('userPicksCount');
+                if (pointsEl) pointsEl.textContent = totalPoints;
+                if (picksEl) picksEl.textContent = mine.length;
+
+                const list = document.getElementById('predictionsList');
+                if (!list) return;
+                if (!predictions.length) {
+                    list.innerHTML = '<p class="text-slate-400">- No predictions recorded yet.</p>';
+                    return;
+                }
+                list.innerHTML = predictions.slice(0, 6).map(p => {
+                    const statusBadge = p.points != null
+                        ? `<span class="text-emerald-300 font-semibold">${p.points} pts</span>`
+                        : (p.settledAt ? `<span class="text-slate-400">Voided</span>` : `<span class="text-amber-300">Pending</span>`);
+                    return `
+                        <div class="flex items-center justify-between text-sm py-1 border-b border-slate-800/60 last:border-0">
+                            <span class="text-slate-200">Inn ${p.innings} · Over ${p.over + 1} · <strong class="text-blue-300">${escapeHtml(p.bucket)}</strong></span>
+                            ${statusBadge}
+                        </div>
+                    `;
+                }).join('');
+            } catch {}
+        }
+
+        // Over Predictions (Real Backend API - 0-indexed over)
         async function selectBucket(rawBucket) {
             const bucket = rawBucket.replace('–', '-');
             const token = sessionStorage.getItem('krikbuzz_token');
@@ -870,10 +982,17 @@
                 focusAuthCard();
                 return;
             }
-            const innings = currentMatchState?.innings ?? 1;
-            const legalBalls = currentMatchState?.score?.legalBalls ?? 0;
-            const over = Math.floor(legalBalls / 6) + 1;
+            if (!predOverview) await loadPredictionsOverview();
+            const innings = predOverview?.innings ?? currentMatchState?.innings ?? 1;
+            const currentOver = predOverview?.currentOver ?? Math.floor((currentMatchState?.score?.legalBalls ?? 0) / 6);
+            const currentLocked = predOverview ? Boolean(predOverview.currentLocked) : ((currentMatchState?.score?.legalBalls ?? 0) % 6 !== 0);
+            const over = currentLocked ? predOverview?.nextOver : currentOver;
+            if (over == null || over < 0 || over >= 20) {
+                showToast('No over is currently open for predictions. Wait for the next innings.');
+                return;
+            }
 
+            const helper = document.getElementById('predictionsHelper');
             try {
                 const res = await fetch('/api/matches/demo/predictions', {
                     method: 'POST',
@@ -881,20 +1000,22 @@
                     body: JSON.stringify({ innings, over, bucket })
                 });
                 const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    showToast(data.error || 'Could not record prediction.');
+                if (res.status === 401) {
+                    sessionStorage.removeItem('krikbuzz_token');
+                    await handleSignOut();
+                    showToast('Session expired. Please sign in again.');
                     return;
                 }
-                predictions.unshift({ over, bucket });
-                const list = document.getElementById('predictionsList');
-                list.innerHTML = predictions.map(p => `
-                    <div class="flex items-center justify-between text-sm">
-                        <span class="text-slate-200 font-medium">Over ${p.over} prediction:</span>
-                        <span class="px-2.5 py-0.5 rounded-md bg-blue-600/20 text-blue-300 border border-blue-500/30 font-bold">${p.bucket} runs</span>
-                    </div>
-                `).join('');
-                document.getElementById('userPicksCount').textContent = predictions.length;
-                showToast(`Recorded prediction: ${bucket} runs for Over ${over}!`);
+                if (!res.ok) {
+                    const msg = data.error || 'Could not record prediction.';
+                    if (helper) helper.textContent = msg;
+                    showToast(msg);
+                    void loadPredictionsOverview();
+                    return;
+                }
+                if (helper) helper.textContent = `Saved: ${bucket} runs for Innings ${innings}, Over ${over + 1}.`;
+                showToast(`Recorded prediction: ${bucket} runs for Over ${over + 1}!`);
+                await Promise.all([loadPredictionsOverview(), loadMyPredictions()]);
             } catch {
                 showToast('Network error submitting prediction.');
             }
@@ -941,33 +1062,50 @@
             const token = sessionStorage.getItem('krikbuzz_token');
             if (!currentUser || !token) return;
             const input = document.getElementById('chatInput');
+            const sendBtn = document.getElementById('chatSendBtn');
+            const helper = document.getElementById('chatHelper');
             const text = input.value.trim();
             if (!text) return;
 
+            sendBtn.disabled = true;
             try {
+                const submissionKey = (crypto?.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random());
                 const res = await fetch('/api/matches/demo/chat', {
                     method: 'POST',
                     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-                    body: JSON.stringify({ text })
+                    body: JSON.stringify({ text, submissionKey })
                 });
                 const data = await res.json().catch(() => ({}));
+                if (res.status === 401) {
+                    sessionStorage.removeItem('krikbuzz_token');
+                    await handleSignOut();
+                    showToast('Session expired. Please sign in again.');
+                    return;
+                }
                 if (!res.ok) {
-                    showToast(data.error || 'Message could not be sent.');
+                    const msg = data.error || 'Message could not be sent.';
+                    if (helper) helper.textContent = msg;
+                    showToast(msg);
                     return;
                 }
                 input.value = '';
+                if (helper) helper.textContent = `Posting as ${currentUser.email}`;
                 if (data.message && !chatMessages.some(m => m.id === data.message.id)) {
                     chatMessages.push(data.message);
                     renderChatMessages();
                 }
             } catch {
                 showToast('Network error sending message.');
+            } finally {
+                if (currentUser) sendBtn.disabled = false;
             }
         }
 
         // Ask the Match (AI) (Real Backend API)
         async function handleAiAsk(e) {
             e.preventDefault();
+            const form = e.target;
+            const submitBtn = form.querySelector('button[type="submit"]');
             const question = document.getElementById('aiQuestion').value.trim();
             if (!question) {
                 showToast('Please enter a question about the match.');
@@ -977,6 +1115,7 @@
             const textEl = document.getElementById('aiResponseText');
             box.classList.remove('hidden');
             textEl.textContent = 'Checking stored scorecard…';
+            if (submitBtn) submitBtn.disabled = true;
 
             try {
                 const headers = { 'content-type': 'application/json' };
@@ -988,11 +1127,19 @@
                     body: JSON.stringify({ question })
                 });
                 const data = await res.json().catch(() => ({}));
+                if (res.status === 429) {
+                    const wait = res.headers.get('retry-after') || '60';
+                    textEl.textContent = `Too many Ask Match requests. Please wait ${wait}s and try again.`;
+                    return;
+                }
+                const sourceLabel = data.source === 'ai-generated' ? ' (AI-generated)' : ' (Stored data)';
                 textEl.textContent = res.ok
-                    ? (data.answer || 'No answer available.')
+                    ? (data.answer || 'No answer available.') + sourceLabel
                     : (data.error || 'Unable to answer right now.');
             } catch {
                 textEl.textContent = 'Ask the match is unavailable offline.';
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
             }
         }
 
@@ -1058,6 +1205,8 @@
                 } catch {}
             }
             void loadChatHistory();
+            void loadPredictionsOverview();
+            void loadDemoCommentary();
             void loadInitialDemo();
         };
     </script>

@@ -47,19 +47,20 @@ test('moderation service enforces production fail-closed and development fallbac
   });
   await assert.rejects(() => prodFailing.check('Hello team'), err => err instanceof ModerationUnavailableError && err.status === 503);
 
-  // Production with mocked OpenAI moderation allows clean and flags abusive text.
+  // Production with mocked Gemini moderation allows clean and flags abusive text.
   const prodMocked = createModerationService({
     isProduction: true,
     apiKey: 'sk-test',
     fetcher: async (_url, init) => {
-      const { input } = JSON.parse(init.body);
+      const body = JSON.parse(init.body);
+      const input = body.input ?? body.messages?.[body.messages.length - 1]?.content ?? '';
       return {
         ok: true,
-        async json() { return { results: [{ flagged: input.includes('abusive') }] }; }
+        async json() { return { choices: [{ message: { content: JSON.stringify({ flagged: input.includes('abusive') }) } }] }; }
       };
     }
   });
-  assert.deepEqual(await prodMocked.check('Great shot!'), { allowed: true, source: 'openai' });
+  assert.deepEqual(await prodMocked.check('Great shot!'), { allowed: true, source: 'gemini' });
   assert.equal((await prodMocked.check('This is abusive')).allowed, false);
 
   // Development without key uses deterministic local blocklist.
@@ -199,10 +200,11 @@ test('authenticated chat enforces moderation, 5/10s rate limit, isolation and in
     isProduction: true,
     apiKey: 'mock-key',
     fetcher: async (_url, init) => {
-      const { input } = JSON.parse(init.body);
+      const body = JSON.parse(init.body);
+      const input = body.input ?? body.messages?.[body.messages.length - 1]?.content ?? '';
       return {
         ok: true,
-        async json() { return { results: [{ flagged: /\bbadword\b/i.test(input) }] }; }
+        async json() { return { choices: [{ message: { content: JSON.stringify({ flagged: /\bbadword\b/i.test(input) }) } }] }; }
       };
     }
   });

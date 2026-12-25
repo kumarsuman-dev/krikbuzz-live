@@ -404,9 +404,13 @@ function askPanel(id) {
     snapshot.textContent='';
     answer.textContent='Checking stored match data…';
     try {
-      const response=await fetch('/api/real/matches/'+id+'/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({question:input.value})});
+      const response=await fetch('/api/real/matches/'+id+'/ask',{method:'POST',headers:authHeaders({'content-type':'application/json'}),body:JSON.stringify({question:input.value})});
+      const data=await response.json().catch(()=>({}));
+      if(response.status===429) {
+        if(request===askRequest) answer.textContent='Too many Ask Match requests. Please wait '+(response.headers.get('retry-after')||'60')+'s and try again.';
+        return;
+      }
       if(!response.ok) throw Error();
-      const data=await response.json();
       if(request!==askRequest)return;
       answer.textContent=data.answer || 'The available match data cannot answer that question.';
       const source=data.source==='ai-generated'?'AI-generated answer':'Stored-data answer';
@@ -808,7 +812,10 @@ function renderHome() {
       .then(({match,seq,stale})=>{
         if(!hero.isConnected || section!=='home') return;
         void saveOfflineMatch(live.id,match,seq);
-        main.append(momentumPanel(match.balls,match.innings?.[match.innings.length-1]?.number));
+        const existingMomentum=main.querySelector('[data-home-momentum]');
+        const mom=momentumPanel(match.balls,match.innings?.[match.innings.length-1]?.number);
+        mom.dataset.homeMomentum=live.id;
+        if(existingMomentum) existingMomentum.replaceWith(mom); else main.append(mom);
         updateCommentary();
         stream=connectReal(live.id,seq,data=>{
           if(!hero.isConnected || section!=='home') return;
@@ -1187,7 +1194,16 @@ async function openMatch(id) {
       output.textContent=[...data.facts.map(f=>f.text),data.probability ? 'Estimated chase win chance: '+data.probability.percent+'% · '+data.probability.model : '',data.commentary?'AI-selected commentary: '+data.commentary:''].filter(Boolean).join(' ');
       if(!output.textContent) output.textContent='Insufficient data for an estimate.';
     } else output.textContent='Insights unavailable.';
-  } catch { $('status').textContent='Match data unavailable.'; }
+  } catch {
+    const cached=await loadOfflineMatch(id);
+    if(cached?.match && selected===id) {
+      renderMatch(cached.match,true);
+      const banner=node('div','Offline, last updated '+new Date(cached.updatedAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),'offline-banner');
+      banner.setAttribute('role','status');
+      $('content').prepend(banner);
+      $('status').textContent='Offline mode';
+    } else if(selected===id) $('status').textContent='Match data unavailable.';
+  }
 }
 async function load() {
   if(selected || document.hidden) return;
@@ -1197,11 +1213,15 @@ async function load() {
     matches=data.matches; listStale=Boolean(data.stale);
     $('nav-live').hidden=listStale || !matches.some(m=>m.status==='live');
     if(!selected) {
-      const nextLive=matches.find(m=>m.status==='live')?.id??null;
+      const slideMatches=[...matches.filter(m=>m.status==='live'),...matches.filter(m=>m.status==='upcoming')];
+      const currentStillVisible=homeKey!=null && slideMatches.some(m=>m.id===homeKey);
+      const nextLive=currentStillVisible ? homeKey : (slideMatches[0]?.id??null);
+      const userIsTyping=Boolean(document.activeElement?.matches?.('input,textarea') && $('content').contains(document.activeElement))
+        || [...$('content').querySelectorAll('form input, form textarea')].some(el=>el.value && el.value.trim());
       if(section==='scores') {
-        if(wasStale!==listStale || previous!==JSON.stringify(matches)) renderList();
-      } else if(homeNeedsRefresh || wasStale!==listStale || homeKey===undefined || homeKey!==nextLive ||
-        (nextLive===null && previous!==JSON.stringify(matches))) renderList();
+        if(!userIsTyping && (wasStale!==listStale || previous!==JSON.stringify(matches))) renderList();
+      } else if(!userIsTyping && (homeNeedsRefresh || wasStale!==listStale || homeKey===undefined || homeKey!==nextLive ||
+        (nextLive===null && previous!==JSON.stringify(matches)))) renderList();
       if(!nextLive || data.error || listStale) {
         const message=data.error|| (data.updatedAt?'Provider updated '+new Date(data.updatedAt).toLocaleString():'Waiting for provider');
         if($('status').textContent!==message) $('status').textContent=message;

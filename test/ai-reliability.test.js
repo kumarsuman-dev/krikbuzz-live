@@ -72,7 +72,7 @@ test('failed model attempts are bounded and leave factual commentary', async () 
   archive.ingest('1',[{id:'1',batter:'A',batterRuns:2}]);
   let calls=0;
   const worker=createCommentaryWorker(archive,'test',async()=>{calls++;throw Error('timeout');},
-    {retryDelay:5,maxAttempts:2,timeoutMs:10});
+    {retryDelay:5,maxAttempts:2,timeoutMs:10,model:'test-model'});
   try {
     worker.wake();
     await until(()=>calls===2 && archive.nextCommentaryJob()===null && archive.nextCommentaryTime()===null);

@@ -91,7 +91,8 @@ export function createProvider(token, fetcher = fetch) {
       error.status = response.status;
       error.retryAfter = Number(response.headers.get('retry-after')) || 60;
       lastError = error;
-      if (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 429) {
+      const isIncludeError = response.status === 400 && /include|relation|expand/i.test(errDetail);
+      if (!isIncludeError && (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 429)) {
         currentIndex = (idx + 1) % tokens.length;
         continue;
       }

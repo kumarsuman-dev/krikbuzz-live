@@ -4,6 +4,8 @@
  * This is NOT AI moderation; by default production requires the OpenAI
  * moderation API and fails closed (HTTP 503) if unavailable.
  */
+import { callGeminiWithFailover, parseGeminiJson, resolveGeminiKeys, resolveGeminiModels } from './gemini.js';
+
 const DEFAULT_LOCAL_BLOCKLIST = [
   /\bfuck(?:ing|er|ed|s)?\b/i,
   /\bshit(?:ty|ting|s)?\b/i,
@@ -90,8 +92,8 @@ export function checkLocalBlocklist(text, patterns = DEFAULT_LOCAL_BLOCKLIST) {
  *   to the local blocklist on unavailability.
  */
 export function createModerationService({
-  apiKey = process.env.GEMINI_API_KEY ?? '',
-  model = process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  apiKey = process.env.GEMINI_API_KEY,
+  model = process.env.GEMINI_MODEL,
   mode = process.env.MODERATION_MODE ?? '',
   isProduction = process.env.NODE_ENV === 'production',
   fetcher = fetch,
@@ -99,25 +101,20 @@ export function createModerationService({
   patterns = DEFAULT_LOCAL_BLOCKLIST,
   logger = console
 } = {}) {
-  const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+  const keys = resolveGeminiKeys(apiKey);
+  const models = resolveGeminiModels(model);
   const explicitLocalMode = typeof mode === 'string' && mode.trim().toLowerCase() === 'local';
 
   async function callGeminiModeration(text) {
-    const response = await fetcher('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
-      method: 'POST',
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        authorization: 'Bearer ' + cleanKey,
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: 'You are a chat moderator. Flag hate speech, slurs, harassment, threats, or severe abuse. Allow normal cricket banter. Return JSON {"flagged": true} or {"flagged": false}.' },
-          { role: 'user', content: text }
-        ]
-      })
+    const { response } = await callGeminiWithFailover({
+      keys,
+      models,
+      fetcher,
+      timeoutMs,
+      messages: [
+        { role: 'system', content: 'You are a chat moderator. Flag hate speech, slurs, harassment, threats, or severe abuse. Allow normal cricket banter. Return JSON {"flagged": true} or {"flagged": false}.' },
+        { role: 'user', content: text }
+      ]
     });
     if (!response.ok) {
       throw new ModerationUnavailableError('Chat moderation service unavailable', {
@@ -131,8 +128,10 @@ export function createModerationService({
     if (payload?.results?.[0] && typeof payload.results[0].flagged === 'boolean') {
       parsed = payload.results[0];
     } else {
-      try { parsed = JSON.parse(payload?.choices?.[0]?.message?.content ?? ''); }
-      catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
+      parsed = parseGeminiJson(payload?.choices?.[0]?.message?.content);
+      if (!parsed) {
+        throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' });
+      }
     }
     if (typeof parsed?.flagged !== 'boolean') {
       throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' });
@@ -145,37 +144,6 @@ export function createModerationService({
       : { allowed: true, source: 'gemini' };
   }
 
-  async function callOpenAiModeration(text) {
-    return callGeminiModeration(text);
-    const response = await fetcher('https://api.openai.com/v1/moderations', {
-      method: 'POST',
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        authorization: 'Bearer ' + cleanKey,
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({ model, input: text })
-    });
-    if (!response.ok) {
-      throw new ModerationUnavailableError('Chat moderation service unavailable', {
-        reason: 'http_error', providerStatus: response.status
-      });
-    }
-    let payload;
-    try { payload = await response.json(); }
-    catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
-    const result = payload?.results?.[0];
-    if (!result || typeof result.flagged !== 'boolean') {
-      throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' });
-    }
-    emitModerationLog(logger, 'info', 'provider_result', {
-      provider: 'openai', outcome: result.flagged ? 'blocked' : 'allowed'
-    });
-    return result.flagged
-      ? { allowed: false, source: 'openai', reason: 'Message rejected by moderation' }
-      : { allowed: true, source: 'openai' };
-  }
-
   return {
     async check(text) {
       if (explicitLocalMode && !isProduction) {
@@ -183,12 +151,12 @@ export function createModerationService({
       }
 
       if (isProduction) {
-        if (!cleanKey) {
+        if (!keys.length) {
           emitModerationLog(logger, 'warn', 'provider_failure', { provider: 'openai', reason: 'missing_api_key' });
           throw new ModerationUnavailableError('Chat moderation service unavailable');
         }
         try {
-          return await callOpenAiModeration(text);
+          return await callGeminiModeration(text);
         } catch (error) {
           const reason = error instanceof ModerationUnavailableError
             ? error.reason
@@ -202,9 +170,9 @@ export function createModerationService({
         }
       }
 
-      if (cleanKey) {
+      if (keys.length) {
         try {
-          return await callOpenAiModeration(text);
+          return await callGeminiModeration(text);
         } catch (error) {
           const reason = error instanceof ModerationUnavailableError
             ? error.reason

@@ -1,4 +1,5 @@
 import { inningsKey } from './innings.js';
+import { callGeminiWithFailover, parseGeminiJson, resolveGeminiKeys, resolveGeminiModels } from './gemini.js';
 
 function overNumber(value) {
   const match=/^(\d+)(?:\.[0-9]+)?$/.exec(String(value ?? ''));
@@ -346,13 +347,14 @@ export function validateGeneratedMatchAnswer(generated, groundedAnswer) {
 }
 
 export function createMatchAnswerService({
-  apiKey = process.env.GEMINI_API_KEY ?? '',
-  model = process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  apiKey = process.env.GEMINI_API_KEY,
+  model = process.env.GEMINI_MODEL,
   fetcher = fetch,
   timeoutMs = 8000,
   logger = console
 } = {}) {
-  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+  const keys = resolveGeminiKeys(apiKey);
+  const models = resolveGeminiModels(model);
   return {
     async answer(match, question) {
       const fallback = answerMatchQuestion(match, question);
@@ -361,7 +363,7 @@ export function createMatchAnswerService({
         return fallback;
       };
       if (fallback.answer === 'The available match data cannot answer that question.') return useFallback('unsupported_question');
-      if (!apiKey) return useFallback('provider_not_configured');
+      if (!keys.length) return useFallback('provider_not_configured');
       const facts = {
         innings: (match.innings ?? []).slice(-4),
         batting: (match.batting ?? []).slice(-30),
@@ -370,18 +372,15 @@ export function createMatchAnswerService({
         supportedAnswer: fallback.answer
       };
       try {
-        const response = await fetcher(endpoint, {
-          method: 'POST',
-          signal: AbortSignal.timeout(timeoutMs),
-          headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json' },
-          body: JSON.stringify({
-            model,
-            response_format: { type: 'json_object' },
-            messages: [
-              { role: 'system', content: 'Answer the question in one short sentence using only the supplied stored match facts. The supportedAnswer is the complete factual answer; preserve every number, name and claim exactly. You may only rephrase using neutral words already in the supportedAnswer or ordinary cricket grammar (the, is, with, at, and, in). Do not add events, predictions, causes, dates, statistics or players. Return JSON {"answer":"..."}.' },
-              { role: 'user', content: JSON.stringify({ question, facts }) }
-            ]
-          })
+        const { response } = await callGeminiWithFailover({
+          keys,
+          models,
+          fetcher,
+          timeoutMs,
+          messages: [
+            { role: 'system', content: 'Answer the question in one short sentence using only the supplied stored match facts. The supportedAnswer is the complete factual answer; preserve every number, name and claim exactly. You may only rephrase using neutral words already in the supportedAnswer or ordinary cricket grammar (the, is, with, at, and, in). Do not add events, predictions, causes, dates, statistics or players. Return JSON {"answer":"..."}.' },
+            { role: 'user', content: JSON.stringify({ question, facts }) }
+          ]
         });
         if (!response.ok) {
           const diagnostic = await safeProviderHttpDiagnostic(response);
@@ -397,10 +396,7 @@ export function createMatchAnswerService({
           });
           return useFallback('invalid_response');
         }
-        const content = payload?.choices?.[0]?.message?.content;
-        let parsed;
-        try { parsed = typeof content === 'string' ? JSON.parse(content) : null; }
-        catch { parsed = null; }
+        const parsed = parseGeminiJson(payload?.choices?.[0]?.message?.content);
         const answer = validateGeneratedMatchAnswer(parsed?.answer, fallback.answer);
         if (!answer) {
           emitAskLog(logger, 'warn', 'provider_failure', {

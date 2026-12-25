@@ -22,7 +22,7 @@ test('Ask Match calls configured LLM with stored scorecard facts and accepts a g
   const result = await service.answer(match, 'Who is the top scorer?');
   assert.equal(result.source, 'ai-generated');
   assert.match(result.answer, /Asha Patel scored 50 runs/);
-  assert.match(request.url, /openai\.com\/v1\/chat\/completions/);
+  assert.match(request.url, /generativelanguage\.googleapis\.com\/v1beta\/openai\/chat\/completions/);
   assert.match(request.init.body, /Ravi Singh/);
   assert.match(request.init.body, /supportedAnswer/);
 });

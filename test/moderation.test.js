@@ -177,7 +177,12 @@ test('production OpenAI moderation runs before chat persistence and maps flagged
   const server = createMatchServer(store, undefined, null, null, chat, auth, {
     moderation: createModerationService({
       isProduction: true, mode: 'local', apiKey: 'test-key',
-      fetcher: async (_url, init) => ({ ok: true, json: async () => ({ results: [{ flagged: JSON.parse(init.body).input.includes('bad phrase') }] }) })
+      fetcher: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        const text = body.input ?? body.messages?.[body.messages.length - 1]?.content ?? '';
+        const flagged = text.includes('bad phrase');
+        return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ flagged }) } }] }) };
+      }
     })
   });
   const port = await startServer(server), baseUrl = `http://127.0.0.1:${port}`;
@@ -200,10 +205,14 @@ test('moderation logs provider outcomes and failures without message or credenti
   const key = 'private-test-moderation-key';
   const service = createModerationService({
     isProduction: true, apiKey: key, logger,
-    fetcher: async (_url, init) => ({
-      ok: true,
-      json: async () => ({ results: [{ flagged: JSON.parse(init.body).input === 'private message body' }] })
-    })
+    fetcher: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      const text = body.input ?? body.messages?.[body.messages.length - 1]?.content ?? '';
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: JSON.stringify({ flagged: text === 'private message body' }) } }] })
+      };
+    }
   });
   assert.equal((await service.check('ordinary cricket chat')).allowed, true);
   assert.equal((await service.check('private message body')).allowed, false);

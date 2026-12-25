@@ -13,17 +13,22 @@ function onceOpen(ws) {
   });
 }
 
-function nextMessage(ws, predicate = () => true) {
+function nextMessage(ws, predicate = () => true, timeoutMs = 4000) {
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      ws.off('message', onMsg);
+      reject(new Error('Timed out waiting for WebSocket message'));
+    }, timeoutMs);
     const onMsg = raw => {
       const msg = JSON.parse(String(raw));
       if (predicate(msg)) {
+        clearTimeout(timer);
         ws.off('message', onMsg);
         resolve(msg);
       }
     };
     ws.on('message', onMsg);
-    ws.once('error', reject);
+    ws.once('error', err => { clearTimeout(timer); reject(err); });
   });
 }
 
@@ -32,15 +37,17 @@ test('WebSocket reactions require auth, validate emojis, batch every 500ms, and 
   const auth = openAuth(':memory:', { sessionSecret: 'test-secret-key-12345' });
   const server = createMatchServer(store, undefined, null, null, null, auth);
   const hub = attachBallHub(server, store, { auth });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-
-  const { token } = await auth.createUserAndSession({ name: 'Fan', email: 'react@example.com', password: 'Password123!' });
-  const sender = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo&since=0`);
-  const anon = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo&since=0`);
-  await Promise.all([onceOpen(sender), onceOpen(anon)]);
-
+  let sender, anon;
   try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+
+    const user = await auth.createUser({ name: 'Fan', email: 'react@example.com', password: 'Password123!' });
+    const { token } = auth.createSession(user.id);
+    sender = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo&since=0`);
+    anon = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo&since=0`);
+    await Promise.all([onceOpen(sender), onceOpen(anon)]);
+
     // Unauthenticated reaction should return error
     const errPromise = nextMessage(sender, m => m.type === 'error');
     sender.send(JSON.stringify({ type: 'reaction', emoji: '🔥' }));
@@ -68,10 +75,10 @@ test('WebSocket reactions require auth, validate emojis, batch every 500ms, and 
     assert.equal(batch.counts['🔥'], 2);
     assert.equal(batch.counts['👏'], 1);
   } finally {
-    sender.close();
-    anon.close();
+    sender?.close();
+    anon?.close();
     hub.close();
-    await new Promise(resolve => server.close(resolve));
+    if (server.listening) await new Promise(resolve => server.close(resolve));
     await store.close();
     auth.close();
   }
