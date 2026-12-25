@@ -767,6 +767,17 @@
             const cached = await loadOfflineDemo();
             setOfflineBanner(cached?.updatedAt || new Date().toISOString());
         });
+        window.addEventListener('pagehide', () => {
+            clearTimeout(reconnectTimer);
+            if (ws) {
+                ws.onclose = null;
+                ws.close();
+                ws = null;
+            }
+        });
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) void loadInitialDemo();
+        });
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('/sw.js').catch(() => {});
         }

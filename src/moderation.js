@@ -97,7 +97,7 @@ export function createModerationService({
   mode = process.env.MODERATION_MODE ?? '',
   isProduction = process.env.NODE_ENV === 'production',
   fetcher = fetch,
-  timeoutMs = 5000,
+  timeoutMs = 8000,
   patterns = DEFAULT_LOCAL_BLOCKLIST,
   logger = console
 } = {}) {
@@ -132,6 +132,10 @@ export function createModerationService({
       if (!parsed) {
         throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' });
       }
+    }
+    if (parsed && typeof parsed.flagged === 'string') {
+      if (parsed.flagged.toLowerCase() === 'true') parsed.flagged = true;
+      else if (parsed.flagged.toLowerCase() === 'false') parsed.flagged = false;
     }
     if (typeof parsed?.flagged !== 'boolean') {
       throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' });
