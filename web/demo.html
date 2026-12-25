@@ -735,6 +735,11 @@
                         renderBallByBall();
                         renderMomentumGraph();
                         void saveOfflineDemo();
+                    } else if (msg.type === 'chat' && msg.message) {
+                        if (!chatMessages.some(m => m.id === msg.message.id)) {
+                            chatMessages.push(msg.message);
+                            renderChatMessages();
+                        }
                     } else if (msg.type === 'reaction' && msg.counts) {
                         for (const [emoji, count] of Object.entries(msg.counts)) {
                             const n = Math.min(4, Number(count) || 0);
@@ -779,35 +784,63 @@
             }
         }
 
-        // Handle Sign In / Create Account
-        function handleAuthSubmit(e) {
+        // Handle Sign In / Create Account (Real Backend Auth)
+        async function handleAuthSubmit(e) {
             e.preventDefault();
             const email = document.getElementById('authEmail').value.trim();
-            if (!email) return;
+            const password = document.getElementById('authPassword').value;
+            if (!email || !password) return;
 
-            currentUser = {
-                email,
-                points: 0,
-            };
+            const endpoint = authMode === 'signin' ? '/api/auth/login' : '/api/auth/signup';
+            const body = authMode === 'signin'
+                ? { email, password }
+                : { email, password, name: email.split('@')[0] };
 
+            try {
+                const res = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showToast(data.error || 'Authentication failed.');
+                    return;
+                }
+                sessionStorage.setItem('krikbuzz_token', data.token);
+                applySignedInUser(data.user);
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'auth', token: data.token }));
+                }
+                showToast(authMode === 'signin' ? 'Signed in successfully!' : 'Account created & signed in!');
+            } catch {
+                showToast('Network error during authentication.');
+            }
+        }
+
+        function applySignedInUser(user) {
+            currentUser = user;
+            const label = user.name || user.email;
             document.getElementById('authLoggedOut').classList.add('hidden');
             document.getElementById('authLoggedIn').classList.remove('hidden');
-            document.getElementById('userEmailDisplay').textContent = email;
-            document.getElementById('userAvatar').textContent = email.charAt(0).toUpperCase();
-            document.getElementById('navAccountBtn').textContent = email.split('@')[0];
+            document.getElementById('userEmailDisplay').textContent = user.email;
+            document.getElementById('userAvatar').textContent = label.charAt(0).toUpperCase();
+            document.getElementById('navAccountBtn').textContent = label;
 
-            // Unlock Fan Chat
             document.getElementById('chatInput').disabled = false;
             document.getElementById('chatInput').placeholder = 'Write a message to fan chat...';
             document.getElementById('chatSendBtn').disabled = false;
-            document.getElementById('chatHelper').textContent = `Posting as ${email}`;
-            document.getElementById('predictionsHelper').textContent = `Signed in as ${email}. Pick a run bucket for Over 18 above.`;
-
-            showToast(authMode === 'signin' ? 'Signed in successfully!' : 'Demo account created & signed in!');
+            document.getElementById('chatHelper').textContent = `Posting as ${user.email}`;
+            document.getElementById('predictionsHelper').textContent = `Signed in as ${user.email}. Pick a run bucket for the next over above.`;
         }
 
         // Handle Sign Out
-        function handleSignOut() {
+        async function handleSignOut() {
+            const token = sessionStorage.getItem('krikbuzz_token');
+            if (token) {
+                fetch('/api/auth/logout', { method: 'POST', headers: { authorization: 'Bearer ' + token } }).catch(() => {});
+                sessionStorage.removeItem('krikbuzz_token');
+            }
             currentUser = null;
             document.getElementById('authLoggedIn').classList.add('hidden');
             document.getElementById('authLoggedOut').classList.remove('hidden');
@@ -828,85 +861,159 @@
             if (!currentUser && emailInput) emailInput.focus();
         }
 
-        // Over Predictions
-        function selectBucket(bucket) {
-            if (!currentUser) {
+        // Over Predictions (Real Backend API)
+        async function selectBucket(rawBucket) {
+            const bucket = rawBucket.replace('–', '-');
+            const token = sessionStorage.getItem('krikbuzz_token');
+            if (!currentUser || !token) {
                 showToast('Please sign in on the right to submit a prediction.');
                 focusAuthCard();
                 return;
             }
-            const existingIndex = predictions.findIndex(p => p.over === 18);
-            if (existingIndex >= 0) {
-                predictions[existingIndex].bucket = bucket;
-            } else {
-                predictions.unshift({ over: 18, bucket });
+            const innings = currentMatchState?.innings ?? 1;
+            const legalBalls = currentMatchState?.score?.legalBalls ?? 0;
+            const over = Math.floor(legalBalls / 6) + 1;
+
+            try {
+                const res = await fetch('/api/matches/demo/predictions', {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+                    body: JSON.stringify({ innings, over, bucket })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showToast(data.error || 'Could not record prediction.');
+                    return;
+                }
+                predictions.unshift({ over, bucket });
+                const list = document.getElementById('predictionsList');
+                list.innerHTML = predictions.map(p => `
+                    <div class="flex items-center justify-between text-sm">
+                        <span class="text-slate-200 font-medium">Over ${p.over} prediction:</span>
+                        <span class="px-2.5 py-0.5 rounded-md bg-blue-600/20 text-blue-300 border border-blue-500/30 font-bold">${p.bucket} runs</span>
+                    </div>
+                `).join('');
+                document.getElementById('userPicksCount').textContent = predictions.length;
+                showToast(`Recorded prediction: ${bucket} runs for Over ${over}!`);
+            } catch {
+                showToast('Network error submitting prediction.');
             }
-
-            const list = document.getElementById('predictionsList');
-            list.innerHTML = predictions.map(p => `
-                <div class="flex items-center justify-between text-sm">
-                    <span class="text-slate-200 font-medium">Over ${p.over} prediction:</span>
-                    <span class="px-2.5 py-0.5 rounded-md bg-blue-600/20 text-blue-300 border border-blue-500/30 font-bold">${p.bucket} runs</span>
-                </div>
-            `).join('');
-
-            document.getElementById('userPicksCount').textContent = predictions.length;
-            showToast(`Recorded prediction: ${bucket} runs for Over 18!`);
         }
 
-        // Fan Chat
-        function handleChatSubmit(e) {
-            e.preventDefault();
-            if (!currentUser) return;
-            const input = document.getElementById('chatInput');
-            const text = input.value.trim();
-            if (!text) return;
-
-            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            chatMessages.push({ user: currentUser.email.split('@')[0], text, time });
-            input.value = '';
-
+        function renderChatMessages() {
             const container = document.getElementById('chatMessages');
-            container.innerHTML = chatMessages.map(m => `
-                <div class="bg-[#0f1d33] border border-slate-800 rounded-lg px-3 py-2">
-                    <div class="flex items-center justify-between text-[11px] mb-0.5">
-                        <span class="font-bold text-blue-400">${escapeHtml(m.user)}</span>
-                        <span class="text-slate-500">${m.time}</span>
+            if (!chatMessages.length) {
+                container.innerHTML = '<p class="text-sm text-slate-400">No messages yet.</p>';
+                document.getElementById('chatCountBadge').textContent = '0 messages';
+                return;
+            }
+            container.innerHTML = chatMessages.map(m => {
+                const sender = m.displayName || m.subject || m.user || 'Fan';
+                const time = m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (m.time || '');
+                return `
+                    <div class="bg-[#0f1d33] border border-slate-800 rounded-lg px-3 py-2">
+                        <div class="flex items-center justify-between text-[11px] mb-0.5">
+                            <span class="font-bold text-blue-400">${escapeHtml(sender)}</span>
+                            <span class="text-slate-500">${escapeHtml(time)}</span>
+                        </div>
+                        <p class="text-sm text-slate-200">${escapeHtml(m.text)}</p>
                     </div>
-                    <p class="text-sm text-slate-200">${escapeHtml(m.text)}</p>
-                </div>
-            `).join('');
+                `;
+            }).join('');
             container.scrollTop = container.scrollHeight;
             document.getElementById('chatCountBadge').textContent = `${chatMessages.length} ${chatMessages.length === 1 ? 'message' : 'messages'}`;
         }
 
-        // Ask the Match (AI)
-        function handleAiAsk(e) {
+        async function loadChatHistory() {
+            try {
+                const res = await fetch('/api/matches/demo/chat?since=0');
+                if (res.ok) {
+                    const data = await res.json();
+                    chatMessages = Array.isArray(data.messages) ? data.messages : [];
+                    renderChatMessages();
+                }
+            } catch {}
+        }
+
+        // Fan Chat (Real Backend API + Moderation)
+        async function handleChatSubmit(e) {
             e.preventDefault();
-            const q = document.getElementById('aiQuestion').value.trim().toLowerCase();
-            if (!q) {
+            const token = sessionStorage.getItem('krikbuzz_token');
+            if (!currentUser || !token) return;
+            const input = document.getElementById('chatInput');
+            const text = input.value.trim();
+            if (!text) return;
+
+            try {
+                const res = await fetch('/api/matches/demo/chat', {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+                    body: JSON.stringify({ text })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showToast(data.error || 'Message could not be sent.');
+                    return;
+                }
+                input.value = '';
+                if (data.message && !chatMessages.some(m => m.id === data.message.id)) {
+                    chatMessages.push(data.message);
+                    renderChatMessages();
+                }
+            } catch {
+                showToast('Network error sending message.');
+            }
+        }
+
+        // Ask the Match (AI) (Real Backend API)
+        async function handleAiAsk(e) {
+            e.preventDefault();
+            const question = document.getElementById('aiQuestion').value.trim();
+            if (!question) {
                 showToast('Please enter a question about the match.');
                 return;
             }
+            const box = document.getElementById('aiResponseBox');
+            const textEl = document.getElementById('aiResponseText');
+            box.classList.remove('hidden');
+            textEl.textContent = 'Checking stored scorecard…';
 
-            let answer = 'In this simulated T20 match, the score is 39/0 after 2.3 overs with a run rate of 15.6. Dev Mehta is dominating the strike with 29 runs from balls 7–15.';
-            if (q.includes('top') || q.includes('scorer') || q.includes('dev')) {
-                answer = 'Dev Mehta is the top scorer in the recorded demo feed with 29 runs from his last 9 deliveries (including five 4s and one 6).';
-            } else if (q.includes('arjun')) {
-                answer = 'Arjun Rao has scored 6 runs in the recorded demo feed (Ball 5: 2 runs, Ball 6: 4 runs).';
-            } else if (q.includes('rate') || q.includes('rr') || q.includes('score')) {
-                answer = 'The current score is 39/0 after 2.3 overs, giving a strong run rate (RR) of 15.6.';
-            } else if (q.includes('six') || q.includes('6')) {
-                answer = 'There has been 1 six recorded in the feed: Ball 9 by Dev Mehta (6 runs).';
+            try {
+                const headers = { 'content-type': 'application/json' };
+                const token = sessionStorage.getItem('krikbuzz_token');
+                if (token) headers.authorization = 'Bearer ' + token;
+                const res = await fetch('/api/matches/demo/ask', {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ question })
+                });
+                const data = await res.json().catch(() => ({}));
+                textEl.textContent = res.ok
+                    ? (data.answer || 'No answer available.')
+                    : (data.error || 'Unable to answer right now.');
+            } catch {
+                textEl.textContent = 'Ask the match is unavailable offline.';
             }
-
-            document.getElementById('aiResponseText').textContent = answer;
-            document.getElementById('aiResponseBox').classList.remove('hidden');
         }
 
         function handleVoiceMock() {
-            document.getElementById('aiQuestion').value = 'Who is the top scorer?';
-            showToast('Voice captured (demo). Click "Ask" to view AI answer.');
+            const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRec) {
+                showToast('Voice input is not supported in this browser; type your question.');
+                return;
+            }
+            const rec = new SpeechRec();
+            rec.lang = 'en-IN';
+            rec.interimResults = false;
+            rec.onresult = event => {
+                const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+                if (transcript) {
+                    document.getElementById('aiQuestion').value = transcript;
+                    document.getElementById('aiQuestion').form?.requestSubmit();
+                }
+            };
+            rec.onerror = () => showToast('Voice recognition unavailable.');
+            try { rec.start(); } catch { showToast('Voice recognition could not start.'); }
         }
 
         // Navigation Tab Switcher
@@ -937,8 +1044,21 @@
         }
 
         // Initialize
-        window.onload = function () {
-            loadInitialDemo();
+        window.onload = async function () {
+            const token = sessionStorage.getItem('krikbuzz_token');
+            if (token) {
+                try {
+                    const res = await fetch('/api/auth/me', { headers: { authorization: 'Bearer ' + token } });
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data.user) applySignedInUser(data.user);
+                    } else {
+                        sessionStorage.removeItem('krikbuzz_token');
+                    }
+                } catch {}
+            }
+            void loadChatHistory();
+            void loadInitialDemo();
         };
     </script>
 </body>
