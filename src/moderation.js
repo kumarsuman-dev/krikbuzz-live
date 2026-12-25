@@ -128,8 +128,12 @@ export function createModerationService({
     try { payload = await response.json(); }
     catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
     let parsed;
-    try { parsed = JSON.parse(payload?.choices?.[0]?.message?.content ?? ''); }
-    catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
+    if (payload?.results?.[0] && typeof payload.results[0].flagged === 'boolean') {
+      parsed = payload.results[0];
+    } else {
+      try { parsed = JSON.parse(payload?.choices?.[0]?.message?.content ?? ''); }
+      catch { throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' }); }
+    }
     if (typeof parsed?.flagged !== 'boolean') {
       throw new ModerationUnavailableError('Chat moderation service unavailable', { reason: 'invalid_response' });
     }

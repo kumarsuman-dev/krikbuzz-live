@@ -79,7 +79,18 @@ summary:focus-visible,select:focus-visible{outline:3px solid #65c2ff;outline-off
 .slider-btn:hover{background:#153e6c}
 .slider-prev{left:12px}
 .slider-next{right:12px}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+@keyframes floatUp{0%{transform:translateY(0) scale(.9);opacity:1}100%{transform:translateY(-90px) scale(1.25);opacity:0}}
+.emoji-float{position:fixed;bottom:72px;font-size:1.75rem;pointer-events:none;z-index:60;animation:floatUp 1.4s ease-out forwards}
+.momentum-bars{display:flex;align-items:flex-end;gap:6px;min-height:110px;overflow-x:auto;padding:8px 0}
+.momentum-col{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:24px}
+.momentum-bar{width:18px;border-radius:4px 4px 0 0;background:#3b82f6}
+.momentum-bar.wicket{background:#ef4444}
+.reaction-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.reaction-btns{display:flex;gap:8px}
+.reaction-btn{background:#0b1f38;border:1px solid #2b4c76;border-radius:10px;padding:6px 12px;font-size:1.1rem;cursor:pointer}
+.reaction-btn:hover{background:#15365e}
+.offline-banner{background:#78350f66;border:1px solid #f59e0b80;color:#fde68a;padding:10px 14px;border-radius:12px;margin-bottom:12px;font-size:.9rem}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}.emoji-float{animation:none;opacity:.9}}
 </style>
 </head>
 <body>
@@ -510,9 +521,16 @@ function connectReal(id, initialSeq, onSnapshot, onStatus) {
     socket=new WebSocket(protocol+'//'+location.host+'/ws?matchId='+id+'&since='+cursor+
       (chat?'&chatSince='+chat.chatCursor:''));
     socket.onopen=()=>{
+      const tok=sessionStorage.getItem('krikbuzz_token');
+      if(tok) socket.send(JSON.stringify({type:'auth',token:tok}));
       chat?.loadChat();
       notice.textContent=failures?'Live connection restored.':'';
       if(failures) setTimeout(()=>{if(notice.textContent==='Live connection restored.') notice.textContent='';},3000);
+    };
+    socket.sendReaction=emoji=>{
+      if(socket.readyState!==WebSocket.OPEN) return false;
+      socket.send(JSON.stringify({type:'reaction',emoji}));
+      return true;
     };
     socket.onmessage=event=>{
       let data;
@@ -521,6 +539,18 @@ function connectReal(id, initialSeq, onSnapshot, onStatus) {
         if(data.seq<=cursor) return;
         if(data.seq!==cursor+1) { socket.close(); return; }
         cursor=data.seq;
+      } else if(data.type==='reaction' && data.counts) {
+        for(const [emoji,count] of Object.entries(data.counts)) {
+          const n=Math.min(4,Number(count)||0);
+          for(let i=0;i<n;i++) {
+            if(document.querySelectorAll('.emoji-float').length>=16) break;
+            const el=document.createElement('span');
+            el.className='emoji-float'; el.textContent=emoji;
+            el.style.left=(15+Math.random()*70)+'%';
+            document.body.appendChild(el);
+            setTimeout(()=>el.remove(),1450);
+          }
+        }
       } else if(data.type==='chat') chat?.addMessage(data.message);
       else if(data.type==='snapshot') {
         if(!data.stale && notice.textContent!=='Live connection restored.') notice.textContent='';
@@ -539,7 +569,83 @@ function connectReal(id, initialSeq, onSnapshot, onStatus) {
     socket.onerror=()=>socket.close();
   }
   connect();
-  return {close(){ closed=true; clearTimeout(timer); socket?.close(); fallback?.close(); notice.textContent=''; }};
+  return {close(){ closed=true; clearTimeout(timer); socket?.close(); fallback?.close(); notice.textContent=''; },
+    sendReaction(emoji){ return socket?.sendReaction?.(emoji)??false; }};
+}
+function openOfflineDb() {
+  return new Promise((resolve,reject)=>{
+    if(!('indexedDB' in window)) return reject(new Error('No IndexedDB'));
+    const req=indexedDB.open('krikbuzz-offline',1);
+    req.onupgradeneeded=()=>{ const db=req.result; if(!db.objectStoreNames.contains('matches')) db.createObjectStore('matches',{keyPath:'id'}); };
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+}
+async function saveOfflineMatch(id, match, seq) {
+  try {
+    const db=await openOfflineDb();
+    db.transaction('matches','readwrite').objectStore('matches').put({id:String(id),match,seq:Number(seq||0),updatedAt:new Date().toISOString()});
+  } catch {}
+}
+async function loadOfflineMatch(id) {
+  try {
+    const db=await openOfflineDb();
+    return await new Promise(resolve=>{
+      const req=db.transaction('matches','readonly').objectStore('matches').get(String(id));
+      req.onsuccess=()=>resolve(req.result||null);
+      req.onerror=()=>resolve(null);
+    });
+  } catch { return null; }
+}
+function reactionsBar() {
+  const sec=node('section',null,'card reaction-bar');
+  sec.setAttribute('aria-label','Live emoji reactions');
+  sec.append(node('strong','Live reactions'));
+  const btns=node('div',null,'reaction-btns');
+  for(const emoji of ['🔥','👏','😱','🎉']) {
+    const b=button(emoji,()=>{
+      if(!authToken) { $('status').textContent='Sign in to send reactions.'; return; }
+      if(!stream?.sendReaction?.(emoji)) $('status').textContent='Connecting to live match…';
+    },'reaction-btn');
+    b.setAttribute('aria-label','React with '+emoji);
+    btns.append(b);
+  }
+  sec.append(btns);
+  return sec;
+}
+function momentumPanel(balls, inningsNum) {
+  const sec=node('section',null,'card');
+  sec.setAttribute('aria-label','Match momentum graph');
+  sec.append(heading('Match Momentum','▊'));
+  const inn=inningsNum??balls?.[balls.length-1]?.innings??1;
+  const list=(balls||[]).filter(b=>(b.innings??1)===inn);
+  if(!list.length) { sec.append(node('p','No overs recorded yet for this innings.','muted')); return sec; }
+  const oversMap=new Map();
+  for(const b of list) {
+    const ov=Number(String(b.over??'0').split('.')[0])+1;
+    const entry=oversMap.get(ov)||{over:ov,runs:0,wickets:0};
+    entry.runs+=Number(b.runs??0)+Number(b.extras??0);
+    if(b.wicket===true||b.wicket===1) entry.wickets+=1;
+    oversMap.set(ov,entry);
+  }
+  const overs=[...oversMap.values()].sort((a,b)=>a.over-b.over);
+  const maxRuns=Math.max(6,...overs.map(o=>o.runs));
+  const bars=node('div',null,'momentum-bars');
+  bars.setAttribute('role','img');
+  bars.setAttribute('aria-label','Runs per over bar chart');
+  for(const o of overs) {
+    const col=node('div',null,'momentum-col');
+    col.append(node('span',o.runs+(o.wickets?'W':''),'muted'));
+    const bar=node('div',null,'momentum-bar'+(o.wickets?' wicket':''));
+    bar.style.height=Math.max(10,Math.round((o.runs/maxRuns)*90))+'px';
+    bar.title='Over '+o.over+': '+o.runs+' runs'+(o.wickets?', '+o.wickets+' wicket':'');
+    col.append(bar,node('span',String(o.over),'muted'));
+    bars.append(col);
+  }
+  sec.append(bars);
+  const sr=node('p',overs.map(o=>'Over '+o.over+': '+o.runs+' runs'+(o.wickets?', '+o.wickets+' wicket':'')).join('. '),'sr-only');
+  sec.append(sr);
+  return sec;
 }
 function tabs() {
   $('tabs').replaceChildren();
@@ -635,7 +741,10 @@ function renderList() {
 function renderHome() {
   $('tabs').hidden=true;
   const c=$('content');
-  const liveMatches=matches.filter(m=>m.status==='live');
+  const liveMatches=[
+    ...matches.filter(m=>m.status==='live'),
+    ...matches.filter(m=>m.status==='upcoming')
+  ];
   let liveIndex=Math.max(0, liveMatches.findIndex(m=>m.id===homeKey));
   const live=liveMatches[liveIndex]??null;
   c.replaceChildren();
@@ -645,6 +754,9 @@ function renderHome() {
   const slider=node('div',null,'hero-slider'+(liveMatches.length>1?' draggable':''));
   let hero=scoreHero(live,true,listStale);
   slider.append(hero);
+  if(live) {
+    slider.append(reactionsBar());
+  }
   if(liveMatches.length>1) {
     const goTo=idx=>{
       const nextIdx=(idx+liveMatches.length)%liveMatches.length;
@@ -695,6 +807,8 @@ function renderHome() {
     fetch('/api/real/matches/'+live.id).then(r=>{if(!r.ok)throw Error(); return r.json();})
       .then(({match,seq,stale})=>{
         if(!hero.isConnected || section!=='home') return;
+        void saveOfflineMatch(live.id,match,seq);
+        main.append(momentumPanel(match.balls,match.innings?.[match.innings.length-1]?.number));
         updateCommentary();
         stream=connectReal(live.id,seq,data=>{
           if(!hero.isConnected || section!=='home') return;
@@ -985,7 +1099,7 @@ function renderMatch(m, stale=false, force=false) {
     const winner=m.teams.find(t=>String(t.id)===String(m.winnerId));
     if(winner?.name) score.append(node('p','Winner: '+winner.name,'badge'));
   }
-  c.append(score);
+  c.append(score,reactionsBar(),momentumPanel(m.balls,m.innings?.[m.innings.length-1]?.number));
   for(const summary of m.inningsSummaries??[]) {
     const panel=node('section',null,'card panel');
     panel.dataset.summaryInnings=summary.innings;
@@ -1045,6 +1159,7 @@ async function openMatch(id) {
   try {
     const r=await fetch('/api/real/matches/'+id); if(!r.ok) throw Error();
     const {match,seq,stale}=await r.json(); if(selected!==id)return;
+    void saveOfflineMatch(id,match,seq);
     renderMatch(match,stale);
     const tools=matchTools, ask=askPanel(id);
     tools.className='card ask-card'; tools.replaceChildren(...ask.childNodes); tools.hidden=false;

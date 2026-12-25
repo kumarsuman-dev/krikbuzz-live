@@ -182,6 +182,16 @@ Connect to `/ws?matchId=demo&since=0&chatSince=0` (or numeric provider fixture I
 - **Wicket Web Push Notifications:** Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and optionally `VAPID_SUBJECT` to enable the authenticated subscribe/unsubscribe routes. The implementation creates ES256 VAPID authorization and `aes128gcm` payloads. Browser/provider interoperability and production delivery have not been verified. Migration 002 is present but was not applied as part of this implementation pass.
 - **PWA & Offline Scorecard:** `/manifest.webmanifest`, `/sw.js`, and `/icons/krikbuzz.svg` provide install metadata and cache the shell plus public score snapshots. Authenticated requests and auth/admin/personal-prediction endpoints are excluded. Offline caching remains best-effort and has not been browser-tested in this pass.
 - **Voice Ask Match:** `web/index.html` and `web/demo.html` provide a `Voice` button using the browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) with automatic fallback to text input.
+- **Match Momentum Graph:** `web/demo.html` renders a live runs-per-over bar chart with wicket overs marked in red, separated by innings, and accompanied by a screen-reader summary.
+- **Live Emoji Reactions:** `src/ballhub.js` accepts authenticated WebSocket `{ type: "auth", token }` and `{ type: "reaction", emoji }` (`🔥`, `👏`, `😱`, `🎉`), rate-limits per user, and broadcasts batched counts every 500 ms without delaying ball delivery.
+
+### Manual Testing Guide
+1. **Match Momentum Graph:** Open `/demo` and watch bars appear per over as deliveries arrive; wicket overs are highlighted in red.
+2. **Live Emoji Reactions:** Sign in on `/demo`, click `🔥`, `👏`, `😱`, or `🎉`, and observe floating emojis across connected tabs (anonymous tabs receive them too).
+3. **PWA & Offline Mode (Phone / Desktop):**
+   - Open `/demo` in Chrome/Safari on your phone (over HTTPS or `localhost`), wait for a few balls, then install/add to home screen.
+   - Turn on **Airplane Mode** (or DevTools -> Network -> **Offline**): the saved scorecard and balls load from IndexedDB with an `"Offline, last updated <time>"` banner.
+   - Turn network back **Online**: the page automatically fetches missed balls using `since=<lastSeq>` and resumes live updates.
 
 ---
 
