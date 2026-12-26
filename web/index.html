@@ -573,7 +573,7 @@ function connectReal(id, initialSeq, onSnapshot, onStatus) {
     socket.onerror=()=>socket.close();
   }
   connect();
-  return {close(){ closed=true; clearTimeout(timer); socket?.close(); fallback?.close(); notice.textContent=''; },
+  return {close(){ closed=true; clearTimeout(timer); if(socket){ if(socket.readyState===WebSocket.CONNECTING){ socket.onmessage=null; socket.onerror=null; socket.onclose=null; socket.onopen=()=>socket.close(); } else { socket.close(); } } fallback?.close(); notice.textContent=''; },
     sendReaction(emoji){ return socket?.sendReaction?.(emoji)??false; }};
 }
 function openOfflineDb() {

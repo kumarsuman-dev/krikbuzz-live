@@ -69,9 +69,16 @@ export function createLiveService(provider = createProvider(process.env.CRICKET_
         const listMatch = list.find(m => String(m.id) === String(id));
         if (error.status === 400 && listMatch) {
           const state = { updatedAt: new Date().toISOString(), stale: false, error: null };
+          const fingerprint = JSON.stringify(listMatch);
+          if (fingerprints.get(id) !== fingerprint) {
+            await onSnapshot(listMatch, state);
+            fingerprints.set(id, fingerprint);
+          } else {
+            await options.onUnchanged?.(id, state);
+          }
           details.set(id, listMatch);
           health.set(id, state);
-          retryAt.set(id, Date.now() + 30000);
+          retryAt.set(id, Date.now() + 15000);
           publish(id, listMatch, state);
           return listMatch;
         }

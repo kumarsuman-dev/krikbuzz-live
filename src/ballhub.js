@@ -122,7 +122,7 @@ export function attachBallHub(server, store, { archive, live, chat, pubsub, auth
     const chatCursor = url.searchParams.get('chatSince');
     const matchId = url.searchParams.get('matchId');
     const demo = matchId === 'demo';
-    const known = demo || (archive && live && /^\d+$/.test(matchId ?? '') && live.hasMatch(matchId));
+    const known = demo || (archive && live && /^\d+$/.test(matchId ?? '') && (live.hasMatch(matchId) || Boolean(archive.snapshot?.(matchId))));
     if (hub.clients.size >= maxConnections) {
       socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 5\r\n\r\n');
       return;

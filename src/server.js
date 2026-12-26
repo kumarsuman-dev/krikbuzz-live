@@ -121,6 +121,10 @@ export function createMatchHandler(store, live = createLiveService(), prediction
         });
         return res.end(readFileSync(new URL('../web/sw.js', import.meta.url)));
       }
+      if (req.method === 'GET' && url.pathname === '/favicon.ico') {
+        res.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8' });
+        return res.end(readFileSync(new URL('../web/icons/krikbuzz.svg', import.meta.url)));
+      }
       if (req.method === 'GET' && url.pathname === '/icons/krikbuzz.svg') {
         res.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=86400' });
         return res.end(readFileSync(new URL('../web/icons/krikbuzz.svg', import.meta.url)));
