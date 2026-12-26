@@ -525,14 +525,14 @@ function connectReal(id, initialSeq, onSnapshot, onStatus) {
     socket=new WebSocket(protocol+'//'+location.host+'/ws?matchId='+id+'&since='+cursor+
       (chat?'&chatSince='+chat.chatCursor:''));
     socket.onopen=()=>{
-      const tok=sessionStorage.getItem('krikbuzz_token');
-      if(tok) socket.send(JSON.stringify({type:'auth',token:tok}));
+      if(authToken) { socket.send(JSON.stringify({type:'auth',token:authToken})); socket._authed=true; }
       chat?.loadChat();
       notice.textContent=failures?'Live connection restored.':'';
       if(failures) setTimeout(()=>{if(notice.textContent==='Live connection restored.') notice.textContent='';},3000);
     };
     socket.sendReaction=emoji=>{
       if(socket.readyState!==WebSocket.OPEN) return false;
+      if(authToken && !socket._authed) { socket.send(JSON.stringify({type:'auth',token:authToken})); socket._authed=true; }
       socket.send(JSON.stringify({type:'reaction',emoji}));
       return true;
     };
