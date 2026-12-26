@@ -1226,6 +1226,7 @@ async function load() {
         const message=data.error|| (data.updatedAt?'Provider updated '+new Date(data.updatedAt).toLocaleString():'Waiting for provider');
         if($('status').textContent!==message) $('status').textContent=message;
       } else if($('status').textContent!=='Live match data') $('status').textContent='Live match data';
+      if(listStale) setTimeout(load, 3000);
     }
   } catch { if(!selected) $('status').textContent='Provider unavailable. Retry automatically.'; }
 }
